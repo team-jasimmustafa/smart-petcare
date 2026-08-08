@@ -1,25 +1,47 @@
 {
   "expo": {
-    "name": "frontend",
-    "slug": "frontend",
+    "name": "SmartPetCare",
+    "slug": "smart-petcare",
+    "owner": "team-smartprtcare",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.smartpetcare.app"
     },
     "android": {
+      "package": "com.smartpetcare.app",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow SmartPetCare to choose a photo for your pet profile.",
+          "cameraPermission": "Allow SmartPetCare to take a photo for your pet profile."
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "fec7e529-af58-44f5-8976-6fa0bedeab5f"
+      }
     }
   }
 }

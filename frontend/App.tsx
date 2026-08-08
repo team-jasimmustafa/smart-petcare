@@ -1,89 +1,38 @@
-import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:5000';
+import { ActivityIndicator, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { useFonts } from 'expo-font';
+import { AppNavigator } from './src/navigation/AppNavigator';
+import { colors } from './src/theme';
+import { AppProviders } from './src/contexts';
 
 export default function App() {
-  const [status, setStatus] = useState<'loading' | 'ok' | 'error'>('loading');
-  const [message, setMessage] = useState('Checking API…');
+  const [fontsLoaded] = useFonts({
+    Poppins_400Regular: require('@expo-google-fonts/poppins/400Regular/Poppins_400Regular.ttf'),
+    Poppins_500Medium: require('@expo-google-fonts/poppins/500Medium/Poppins_500Medium.ttf'),
+    Poppins_600SemiBold: require('@expo-google-fonts/poppins/600SemiBold/Poppins_600SemiBold.ttf'),
+    Poppins_700Bold: require('@expo-google-fonts/poppins/700Bold/Poppins_700Bold.ttf'),
+  });
 
-  useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const res = await fetch(`${API_URL}/api/health`);
-        const data = await res.json();
-        if (!cancelled) {
-          setStatus(res.ok ? 'ok' : 'error');
-          setMessage(res.ok ? `API: ${data.status}` : 'API returned an error');
-        }
-      } catch {
-        if (!cancelled) {
-          setStatus('error');
-          setMessage(`Cannot reach API at ${API_URL}`);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  if (!fontsLoaded) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: colors.background,
+        }}
+      >
+        <ActivityIndicator color={colors.primary} />
+      </View>
+    );
+  }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Smart PetCare</Text>
-      <Text style={styles.subtitle}>AI-Powered Pet Health Management</Text>
-      {status === 'loading' ? (
-        <ActivityIndicator style={styles.loader} />
-      ) : (
-        <Text style={[styles.status, status === 'ok' ? styles.ok : styles.err]}>
-          {message}
-        </Text>
-      )}
-      <Text style={styles.hint}>{API_URL}</Text>
-      <StatusBar style="auto" />
-    </View>
+    <SafeAreaProvider>
+      <AppProviders>
+        <AppNavigator />
+      </AppProviders>
+    </SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F7F4EF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: '#1C2B2D',
-    marginBottom: 6,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#5A6A6C',
-    marginBottom: 24,
-  },
-  loader: {
-    marginVertical: 12,
-  },
-  status: {
-    fontSize: 16,
-    marginBottom: 8,
-  },
-  ok: {
-    color: '#2F6F4E',
-  },
-  err: {
-    color: '#A33B2B',
-  },
-  hint: {
-    marginTop: 16,
-    fontSize: 12,
-    color: '#8A9698',
-  },
-});
