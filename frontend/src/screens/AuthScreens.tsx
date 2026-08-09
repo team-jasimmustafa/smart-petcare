@@ -1,5 +1,6 @@
 import { ReactNode, useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,10 +13,12 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { NavigationProp } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { InputField, PawLogo, PrimaryButton } from '../components';
+import { InputField, PrimaryButton } from '../components';
 import { useAuth } from '../contexts';
 import type { AuthStackParamList, RootStackParamList } from '../navigation/types';
 import { colors, spacing, typography } from '../theme';
+
+const appLogo = require('../assets/logos/app-logo-mark.png');
 
 type FrameProps = {
   title: string;
@@ -41,7 +44,7 @@ function AuthFrame({ title, subtitle, children, onBack }: FrameProps) {
             <Text style={styles.backText}>‹ Back</Text>
           </Pressable>
         ) : null}
-        <PawLogo size={44} style={styles.logo} />
+        <Image source={appLogo} style={styles.logo} resizeMode="contain" accessibilityLabel="SmartPetCare logo" />
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.subtitle}>{subtitle}</Text>
         <View style={styles.form}>{children}</View>
@@ -212,7 +215,7 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingHorizontal: 28 },
   back: { alignSelf: 'flex-start', paddingVertical: spacing.sm, paddingRight: spacing.lg },
   backText: { ...typography.bodySmall, color: colors.link, fontFamily: 'Poppins_500Medium' },
-  logo: { alignSelf: 'center', marginTop: spacing.md },
+  logo: { alignSelf: 'center', width: 88, height: 64, marginTop: spacing.md },
   title: { ...typography.h1, color: colors.text, textAlign: 'center', marginTop: spacing.lg },
   subtitle: { ...typography.body, color: colors.textSecondary, textAlign: 'center', marginTop: spacing.sm },
   form: { gap: spacing.lg, marginTop: spacing.xxl },

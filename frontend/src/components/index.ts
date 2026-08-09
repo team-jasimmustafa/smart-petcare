@@ -1,3 +1,4 @@
+export { ProfilePhoto } from './ProfilePhoto';
 export { PawLogo } from './PawLogo';
 export { PrimaryButton } from './PrimaryButton';
 export { OutlineButton } from './OutlineButton';

@@ -8,18 +8,21 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { PawLogo, ProgressBar } from '../components';
+import { ProgressBar } from '../components';
 import { colors, typography } from '../theme';
+
 type Props = { onFinished: () => void };
 
-const { width } = Dimensions.get('window');
+const { width, height } = Dimensions.get('window');
+const logoMark = require('../assets/logos/app-logo-mark.png');
+const splashPets = require('../assets/images/splash-pets.png');
 
 const PAW_POSITIONS = [
-  { top: '6%', left: '8%', size: 28, rotate: '-18deg' },
-  { top: '10%', right: '12%', size: 22, rotate: '22deg' },
-  { top: '22%', left: '18%', size: 18, rotate: '10deg' },
-  { top: '4%', right: '28%', size: 16, rotate: '-8deg' },
-  { top: '18%', right: '6%', size: 24, rotate: '30deg' },
+  { top: '8%', left: '6%', size: 26, rotate: '-18deg' },
+  { top: '12%', right: '10%', size: 20, rotate: '22deg' },
+  { top: '78%', left: '10%', size: 18, rotate: '10deg' },
+  { top: '82%', right: '12%', size: 22, rotate: '-12deg' },
+  { top: '48%', right: '4%', size: 16, rotate: '28deg' },
 ] as const;
 
 export function SplashScreen({ onFinished }: Props) {
@@ -68,22 +71,19 @@ export function SplashScreen({ onFinished }: Props) {
         </Text>
       ))}
 
-      <Animated.View style={[styles.content, { opacity: fade }]}>
-        <PawLogo size={64} />
-        <Text style={styles.brand}>SmartPetCare</Text>
-        <Text style={styles.tagline}>Care. Track. Heal.</Text>
-
-        <Image
-          source={require('../assets/images/splash-pets.png')}
-          style={styles.hero}
-          resizeMode="contain"
-        />
-
-        <View style={styles.loaderBlock}>
-          <ProgressBar progress={progress} />
-          <Text style={styles.loading}>Loading...</Text>
+      <Animated.View style={[styles.stage, { opacity: fade }]}>
+        <View style={styles.centerBlock}>
+          <Image source={logoMark} style={styles.logo} resizeMode="contain" accessibilityLabel="SmartPetCare logo" />
+          <Text style={styles.brand}>SmartPetCare</Text>
+          <Text style={styles.tagline}>Care. Track. Heal.</Text>
+          <Image source={splashPets} style={styles.hero} resizeMode="contain" accessibilityLabel="Happy pets" />
         </View>
       </Animated.View>
+
+      <View style={styles.loaderBlock}>
+        <ProgressBar progress={progress} />
+        <Text style={styles.loading}>Loading...</Text>
+      </View>
     </View>
   );
 }
@@ -93,41 +93,55 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
     paddingHorizontal: 28,
-    paddingTop: 72,
-    paddingBottom: 40,
   },
   bgPaw: {
     position: 'absolute',
-    opacity: 0.12,
+    opacity: 0.1,
+    color: colors.primary,
   },
-  content: {
+  stage: {
     flex: 1,
+    justifyContent: 'center',
     alignItems: 'center',
+    paddingBottom: 88,
+  },
+  centerBlock: {
+    alignItems: 'center',
+    width: '100%',
+  },
+  logo: {
+    width: 148,
+    height: 108,
   },
   brand: {
-    ...typography.brand,
+    fontFamily: 'Poppins_700Bold',
+    fontSize: 34,
+    letterSpacing: 0.3,
     color: colors.primaryDark,
     marginTop: 14,
   },
   tagline: {
-    ...typography.body,
+    fontFamily: 'Poppins_600SemiBold',
+    fontSize: 16,
     color: colors.primary,
-    marginTop: 4,
+    marginTop: 6,
   },
   hero: {
-    width: width * 0.86,
-    height: width * 0.62,
-    marginTop: 28,
+    width: Math.min(width * 0.92, 380),
+    height: Math.min(height * 0.32, width * 0.66),
+    marginTop: 24,
   },
   loaderBlock: {
-    width: '100%',
-    marginTop: 'auto',
+    position: 'absolute',
+    left: 28,
+    right: 28,
+    bottom: 96,
     alignItems: 'center',
     gap: 10,
-    paddingBottom: 8,
   },
   loading: {
     ...typography.caption,
+    fontFamily: 'Poppins_500Medium',
     color: colors.textMuted,
   },
 });

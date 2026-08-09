@@ -12,7 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NavigationProp } from '@react-navigation/native';
-import { Badge, Card, ListRow, Screen, StateView } from '../../components';
+import { Badge, Card, ListRow, Screen, StateView, ProfilePhoto } from '../../components';
 import { useAuth, useData } from '../../contexts';
 import type { OwnerStackParamList, OwnerTabParamList, RootStackParamList } from '../../navigation/types';
 import type { Pet, PetAlert, Reminder } from '../../types';
@@ -24,18 +24,19 @@ type IconName = keyof typeof Ionicons.glyphMap;
 const featureTiles: Array<{
   title: string;
   icon: IconName;
-  color: string;
+  tint: string;
+  wash: string;
   navigate: (navigation: NavigationProp<OwnerStackParamList>, firstPet?: string) => void;
 }> = [
-  { title: 'My Pets', icon: 'paw', color: '#7657E8', navigate: (n) => n.navigate('OwnerTabs', { screen: 'Pets' }) },
-  { title: 'Health Alerts', icon: 'medkit', color: '#EC6683', navigate: (n) => n.navigate('OwnerTabs', { screen: 'Alerts' }) },
-  { title: 'Diet Tracker', icon: 'restaurant', color: '#F2A23A', navigate: (n, id) => id ? n.navigate('DietPlan', { petId: id }) : n.navigate('AddPet') },
-  { title: 'Vaccination', icon: 'shield-checkmark', color: '#38A978', navigate: (n, id) => id ? n.navigate('Vaccinations', { petId: id }) : n.navigate('AddPet') },
-  { title: 'Vet Consult', icon: 'videocam', color: '#4E8EE8', navigate: (n) => n.navigate('Consultations') },
-  { title: 'Payments', icon: 'card', color: '#9266D8', navigate: (n) => n.navigate('Payments') },
-  { title: 'Pet Tracking', icon: 'location', color: '#40A5A2', navigate: (n, id) => id ? n.navigate('Tracking', { petId: id }) : n.navigate('AddPet') },
-  { title: 'Notifications', icon: 'notifications', color: '#E47955', navigate: (n) => n.navigate('Notifications') },
-  { title: 'More', icon: 'grid', color: '#777A8D', navigate: (n) => n.navigate('Guidance') },
+  { title: 'My Pets', icon: 'paw', tint: '#6C4DFF', wash: '#EEE9FF', navigate: (n) => n.navigate('OwnerTabs', { screen: 'Pets' }) },
+  { title: 'Health Alerts', icon: 'medkit', tint: '#D6456C', wash: '#FCE8EE', navigate: (n) => n.navigate('OwnerTabs', { screen: 'Alerts' }) },
+  { title: 'Diet Tracker', icon: 'restaurant', tint: '#C67A12', wash: '#FFF3E0', navigate: (n, id) => id ? n.navigate('DietPlan', { petId: id }) : n.navigate('AddPet') },
+  { title: 'Vaccination', icon: 'shield-checkmark', tint: '#1F8A5B', wash: '#E4F6EE', navigate: (n, id) => id ? n.navigate('Vaccinations', { petId: id }) : n.navigate('AddPet') },
+  { title: 'Vet Consult', icon: 'videocam', tint: '#2F6FDB', wash: '#E8F0FF', navigate: (n) => n.navigate('Consultations') },
+  { title: 'Payments', icon: 'card', tint: '#7A4FC4', wash: '#F1E9FB', navigate: (n) => n.navigate('Payments') },
+  { title: 'Pet Tracking', icon: 'navigate', tint: '#1F8F8C', wash: '#E4F5F4', navigate: (n, id) => id ? n.navigate('Tracking', { petId: id }) : n.navigate('AddPet') },
+  { title: 'Notifications', icon: 'notifications', tint: '#D4653A', wash: '#FDEEE7', navigate: (n) => n.navigate('Notifications') },
+  { title: 'More', icon: 'apps', tint: '#5C5F73', wash: '#EEF0F5', navigate: (n) => n.navigate('Guidance') },
 ];
 
 export function OwnerHomeScreen({ navigation }: TabProps<'Home'>) {
@@ -66,7 +67,7 @@ export function OwnerHomeScreen({ navigation }: TabProps<'Home'>) {
           <Ionicons name="notifications-outline" size={24} color={colors.text} />
           {alerts.length + notificationCount ? <View style={styles.notificationDot}><Text style={styles.notificationCount}>{Math.min(alerts.length + notificationCount, 9)}</Text></View> : null}
         </Pressable>
-        <Avatar name={user?.name} source={user?.avatar} />
+        <ProfilePhoto name={user?.name} uri={user?.avatar} size="sm" />
       </View>
 
       <View style={styles.hero}>
@@ -85,12 +86,14 @@ export function OwnerHomeScreen({ navigation }: TabProps<'Home'>) {
             accessibilityLabel={tile.title}
             accessibilityRole="button"
             onPress={() => go(tile.navigate)}
-            style={({ pressed }) => [styles.featureTile, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.featureTile, pressed && styles.featurePressed]}
           >
-            <View style={[styles.featureIcon, { backgroundColor: `${tile.color}18` }]}>
-              <Ionicons name={tile.icon} size={25} color={tile.color} />
+            <View style={styles.featureCard}>
+              <View style={[styles.featureIconWell, { backgroundColor: tile.wash }]}>
+                <Ionicons name={tile.icon} size={22} color={tile.tint} />
+              </View>
+              <Text numberOfLines={2} style={styles.featureTitle}>{tile.title}</Text>
             </View>
-            <Text numberOfLines={2} style={styles.featureTitle}>{tile.title}</Text>
           </Pressable>
         ))}
       </View>
@@ -287,8 +290,12 @@ export function OwnerProfileScreen({ navigation }: TabProps<'Profile'>) {
     <Screen contentStyle={styles.profileScreen}>
       <Text style={styles.pageTitle}>Profile</Text>
       <Card style={styles.accountCard}>
-        <Avatar name={user?.name} source={user?.avatar} large />
-        <View style={{ flex: 1 }}><Text style={styles.profileName}>{user?.name}</Text><Text style={styles.profileEmail}>{user?.email}</Text><Badge label="PET OWNER" tone="primary" /></View>
+        <ProfilePhoto name={user?.name} uri={user?.avatar} size="lg" editable compact />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.profileName}>{user?.name}</Text>
+          <Text style={styles.profileEmail}>{user?.email}</Text>
+          <Badge label="PET OWNER" tone="primary" />
+        </View>
       </Card>
       <View style={styles.menuCard}>
         {rows.map((row, index) => (
@@ -310,12 +317,6 @@ export function PetImage({ pet, large = false }: { pet: Pet; large?: boolean }) 
   return source ? <Image source={source} style={large ? styles.petImageLarge : styles.petImage} accessibilityLabel={`${pet.name} photo`} /> : (
     <View style={[large ? styles.petImageLarge : styles.petImage, styles.imageFallback]}><Ionicons name="paw" size={large ? 48 : 28} color={colors.primary} /></View>
   );
-}
-
-function Avatar({ name, source, large = false }: { name?: string; source?: number | string; large?: boolean }) {
-  const image = source ? (typeof source === 'string' ? { uri: source } : source) as ImageSourcePropType : null;
-  const style = large ? styles.avatarLarge : styles.avatar;
-  return image ? <Image source={image} style={style} accessibilityLabel={`${name ?? 'User'} avatar`} /> : <View style={[style, styles.avatarFallback]}><Text style={large ? styles.avatarInitialLarge : styles.avatarInitial}>{name?.charAt(0) ?? 'P'}</Text></View>;
 }
 
 export function formatAge(birthDate?: string) {
@@ -342,11 +343,38 @@ const styles = StyleSheet.create({
   avatarInitial: { ...typography.button, color: colors.primary }, avatarInitialLarge: { ...typography.h1, color: colors.primary },
   hero: { marginTop: spacing.xl, borderRadius: radii.xl, padding: spacing.xl, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
   heroCopy: { flex: 1 }, heroTitle: { ...typography.h2, color: colors.white }, heroText: { ...typography.bodySmall, color: '#E9E4FF', marginTop: spacing.xs },
-  sectionTitle: { ...typography.h2, fontSize: 18, color: colors.text, marginTop: spacing.xxl },
-  featureGrid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5, marginTop: spacing.md },
-  featureTile: { width: '33.333%', paddingHorizontal: 5, paddingVertical: 6, alignItems: 'center' },
-  featureIcon: { width: '100%', aspectRatio: 1.2, maxHeight: 76, borderRadius: radii.lg, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white, ...shadows.card },
-  featureTitle: { ...typography.caption, fontFamily: 'Poppins_500Medium', color: colors.text, textAlign: 'center', minHeight: 34, marginTop: spacing.sm },
+  sectionTitle: { ...typography.h2, fontSize: 18, color: colors.text, marginTop: spacing.xxl, marginBottom: spacing.xs },
+  featureGrid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -6, marginTop: spacing.sm },
+  featureTile: { width: '33.333%', paddingHorizontal: 6, paddingVertical: 6 },
+  featureCard: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xs,
+    borderRadius: 18,
+    backgroundColor: colors.white,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(108, 77, 255, 0.08)',
+    ...shadows.card,
+  },
+  featureIconWell: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  featureTitle: {
+    ...typography.caption,
+    fontSize: 11,
+    lineHeight: 15,
+    fontFamily: 'Poppins_500Medium',
+    color: colors.text,
+    textAlign: 'center',
+    marginTop: spacing.sm,
+    minHeight: 30,
+  },
+  featurePressed: { opacity: 0.88, transform: [{ scale: 0.97 }] },
   pressed: { opacity: 0.72 },
   quickBanner: { marginTop: spacing.xl, flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg, borderRadius: radii.lg, backgroundColor: colors.primarySoft },
   quickPlus: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
@@ -377,7 +405,13 @@ const styles = StyleSheet.create({
   reminderDate: { width: 50, height: 54, borderRadius: radii.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   reminderDay: { ...typography.h2, fontSize: 18, color: colors.primary }, reminderMonth: { ...typography.caption, fontSize: 9, color: colors.primaryDark },
   profileScreen: { padding: spacing.screen, paddingBottom: spacing.xxxl, backgroundColor: '#FBFAFF' },
-  accountCard: { marginTop: spacing.xl, flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  accountCard: {
+    marginTop: spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
+    paddingVertical: spacing.lg,
+  },
   profileName: { ...typography.h2, color: colors.text }, profileEmail: { ...typography.bodySmall, color: colors.textSecondary, marginBottom: spacing.sm },
   menuCard: { marginTop: spacing.xl, paddingHorizontal: spacing.lg, backgroundColor: colors.white, borderRadius: radii.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, ...shadows.card },
   menuBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },

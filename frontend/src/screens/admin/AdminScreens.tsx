@@ -20,6 +20,7 @@ import {
   InputField,
   ListRow,
   PrimaryButton,
+  ProfilePhoto,
   Screen,
   SegmentedControl,
   StateView,
@@ -68,8 +69,8 @@ export function AdminDashboardScreen({ navigation }: Props<'AdminDashboard'>) {
           <Text style={styles.heroTitle}>Welcome, {user?.name.split(' ')[0]}</Text>
           <Text style={styles.heroSubtitle}>Here is what is happening across SmartPetCare.</Text>
         </View>
-        <Pressable accessibilityLabel="Open administrator profile" onPress={() => navigation.navigate('AdminProfile')} style={styles.avatar}>
-          <Text style={styles.avatarText}>{initials(user?.name)}</Text>
+        <Pressable accessibilityLabel="Open administrator profile" onPress={() => navigation.navigate('AdminProfile')}>
+          <ProfilePhoto name={user?.name} uri={user?.avatar} size="md" />
         </Pressable>
       </View>
       <Text style={styles.sectionTitle}>Platform overview</Text>
@@ -107,7 +108,7 @@ export function UserManagementScreen({ navigation, route }: Props<'UserManagemen
         error && !data ? <StateView title="Could not load users" message={error} actionLabel="Try again" onAction={reload} /> :
         users.length ? <Card>{users.map((item) => (
           <ListRow key={item.id} title={item.name} subtitle={`${capitalize(item.role)} · ${item.email}`}
-            leading={<Avatar name={item.name} />}
+            leading={<Avatar name={item.name} uri={item.avatar} />}
             trailing={<View style={styles.rowEnd}><StatusBadge status={item.accountStatus ?? 'active'} /><Ionicons name="chevron-forward" size={18} color={colors.textMuted} /></View>}
             onPress={() => navigation.navigate('UserDetails', { userId: item.id })} />
         ))}</Card> : <StateView title="No users found" message="Try another search or role filter." icon="people-outline" />}
@@ -138,7 +139,7 @@ export function UserDetailsScreen({ route }: Props<'UserDetails'>) {
   return (
     <Screen contentStyle={styles.page} safeTop={false}>
       <Card style={styles.identityCard}>
-        <Avatar name={selected.name} large />
+        <Avatar name={selected.name} uri={selected.avatar} large />
         <Text style={styles.title}>{selected.name}</Text>
         <Text style={styles.muted}>{selected.email}</Text>
         <View style={styles.badgeRow}><Badge label={selected.role.toUpperCase()} tone="primary" /><StatusBadge status={status} /></View>
@@ -180,7 +181,7 @@ export function VetApprovalsScreen({ navigation }: Props<'VetApprovals'>) {
       {isLoading && !data ? <StateView loading title="Loading applications" /> :
         error && !data ? <StateView title="Could not load applications" message={error} actionLabel="Try again" onAction={reload} /> :
         vets.length ? <Card>{vets.map((vet) => <ListRow key={vet.id} title={vet.name} subtitle={`${vet.specialty ?? 'General practice'} · ${vet.clinicName ?? 'Clinic not set'}`}
-          leading={<Avatar name={vet.name} />} trailing={<StatusBadge status={status} />}
+          leading={<Avatar name={vet.name} uri={vet.avatar} />} trailing={<StatusBadge status={status} />}
           onPress={() => navigation.navigate('VetApprovalDetails', { vetId: vet.id })} />)}</Card> :
         <StateView title={`No ${status} applications`} message="Applications in this status will appear here." icon="shield-checkmark-outline" />}
     </Screen>
@@ -204,7 +205,7 @@ export function VetApprovalDetailsScreen({ route, navigation }: Props<'VetApprov
   };
   return (
     <Screen contentStyle={styles.page} safeTop={false}>
-      <Card style={styles.identityCard}><Avatar name={vet.name} large /><Text style={styles.title}>{vet.name}</Text><StatusBadge status={vet.vetApprovalStatus ?? 'approved'} /></Card>
+      <Card style={styles.identityCard}><Avatar name={vet.name} uri={vet.avatar} large /><Text style={styles.title}>{vet.name}</Text><StatusBadge status={vet.vetApprovalStatus ?? 'approved'} /></Card>
       <SectionCard title="Professional profile">
         <InfoRow label="Email" value={vet.email} />
         <InfoRow label="Phone" value={vet.phone ?? 'Not provided'} />
@@ -425,26 +426,33 @@ export function SystemSettingsScreen({ navigation }: Props<'SystemSettings'>) {
 }
 
 export function AdminProfileScreen({ navigation }: Props<'AdminProfile'>) {
-  const { user, logout } = useAuth();
-  const { saveUser } = useData();
+  const { user, logout, updateProfile } = useAuth();
   const root = navigation.getParent<NavigationProp<RootStackParamList>>();
   const [name, setName] = useState(user?.name ?? '');
-  const [email, setEmail] = useState(user?.email ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [saving, setSaving] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const save = async () => {
     setAttempted(true);
-    if (!user || name.trim().length < 2 || !/^\S+@\S+\.\S+$/.test(email.trim())) return;
+    if (!user || name.trim().length < 2) return;
     setSaving(true);
-    try { await saveUser({ ...user, name: name.trim(), email: email.trim().toLowerCase(), phone: phone.trim() || undefined }); Alert.alert('Profile saved', 'Your administrator details were updated.'); }
-    catch { Alert.alert('Save failed', 'Please try again.'); } finally { setSaving(false); }
+    try {
+      await updateProfile({ name: name.trim(), phone: phone.trim() || undefined });
+      Alert.alert('Profile saved', 'Your administrator details were updated.');
+    } catch {
+      Alert.alert('Save failed', 'Please try again.');
+    } finally {
+      setSaving(false);
+    }
   };
   const signOut = async () => { await logout(); root?.reset({ index: 0, routes: [{ name: 'Auth' }] }); };
   return <Screen contentStyle={styles.page} safeTop={false}>
-    <Card style={styles.identityCard}><Avatar name={name} large /><Badge label="ADMINISTRATOR" tone="primary" /></Card>
+    <Card style={styles.identityCard}>
+      <ProfilePhoto name={name} uri={user?.avatar} size="xl" editable />
+      <Badge label="ADMINISTRATOR" tone="primary" />
+    </Card>
     <InputField label="Full name" required value={name} onChangeText={setName} error={attempted && name.trim().length < 2 ? 'Enter your full name.' : undefined} />
-    <InputField label="Email" required value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" error={attempted && !/^\S+@\S+\.\S+$/.test(email.trim()) ? 'Enter a valid email.' : undefined} />
+    <InputField label="Email" value={user?.email ?? ''} editable={false} hint="Email cannot be changed from the app." />
     <InputField label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
     <PrimaryButton title="Save Profile" loading={saving} onPress={save} />
     <Pressable accessibilityRole="button" onPress={signOut} style={styles.logoutButton}><Ionicons name="log-out-outline" size={20} color={colors.error} /><Text style={styles.logoutText}>Log Out</Text></Pressable>
@@ -457,7 +465,9 @@ function Kpi({ label, value, icon, color }: { label: string; value: string; icon
 }
 function MiniKpi({ label, value }: { label: string; value: string | number }) { return <Card style={styles.miniKpi}><Text style={styles.miniValue}>{value}</Text><Text style={styles.muted}>{label}</Text></Card>; }
 function SectionCard({ title, children }: { title: string; children: React.ReactNode }) { return <Card><Text style={styles.sectionCardTitle}>{title}</Text><View style={styles.sectionBody}>{children}</View></Card>; }
-function Avatar({ name, large }: { name: string; large?: boolean }) { return <View style={[styles.smallAvatar, large && styles.largeAvatar]}><Text style={[styles.smallAvatarText, large && styles.largeAvatarText]}>{initials(name)}</Text></View>; }
+function Avatar({ name, uri, large }: { name: string; uri?: string | number; large?: boolean }) {
+  return <ProfilePhoto name={name} uri={uri} size={large ? 'lg' : 'sm'} />;
+}
 function StatusBadge({ status }: { status: string }) {
   const tone = status === 'active' || status === 'approved' || status === 'paid' ? 'success' : status === 'pending' || status === 'scheduled' ? 'warning' : status === 'suspended' || status === 'rejected' || status === 'failed' ? 'error' : 'neutral';
   return <Badge label={capitalize(status)} tone={tone} />;

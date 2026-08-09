@@ -18,6 +18,7 @@ import {
   FormField,
   ListRow,
   PrimaryButton,
+  ProfilePhoto,
   Screen,
   SegmentedControl,
   StateView,
@@ -64,6 +65,7 @@ export function VetDashboardScreen({ navigation }: Props<'VetDashboard'>) {
   return (
     <Screen contentStyle={s.page}>
       <View style={s.dashboardHero}>
+        <ProfilePhoto name={user?.name} uri={user?.avatar} size="md" />
         <View style={s.flex}>
           <Text style={s.heroEyebrow}>VETERINARIAN PORTAL</Text>
           <Text style={s.heroTitle}>Good day, {user?.name.split(' ')[1] ?? user?.name ?? 'Doctor'}</Text>
@@ -372,7 +374,12 @@ export function VetProfileScreen({ navigation }: Props<'VetProfile'>) {
   const root = navigation.getParent<NavigationProp<RootStackParamList>>();
   if (!user) return <Screen scroll={false} safeTop={false}><StateView title="Profile unavailable" /></Screen>;
   return <Screen safeTop={false} contentStyle={s.page}>
-    <View style={s.profileHero}><View style={s.doctorAvatar}><Ionicons name="medical" size={34} color={colors.primary} /></View><Text style={s.title}>{user.name}</Text><Text style={s.meta}>{user.specialty ?? 'Veterinary medicine'}</Text><Badge label="VETERINARIAN" tone="primary" /></View>
+    <View style={s.profileHero}>
+      <ProfilePhoto name={user.name} uri={user.avatar} size="xl" editable />
+      <Text style={s.title}>{user.name}</Text>
+      <Text style={s.meta}>{user.specialty ?? 'Veterinary medicine'}</Text>
+      <Badge label="VETERINARIAN" tone="primary" />
+    </View>
     <Card style={s.menuCard}>
       <ListRow icon="business-outline" title={user.clinicName ?? 'Independent practice'} subtitle="Clinic" />
       <View style={s.divider} /><ListRow icon="ribbon-outline" title={user.qualification ?? 'Qualification not added'} subtitle={`${user.experienceYears ?? 0} years experience`} />
@@ -381,7 +388,6 @@ export function VetProfileScreen({ navigation }: Props<'VetProfile'>) {
     </Card>
     <PrimaryButton title="Edit profile & settings" onPress={() => navigation.navigate('EditVetProfile')} />
     <Pressable accessibilityRole="button" onPress={() => root?.navigate('LogoutConfirmation')} style={s.logoutButton}><Ionicons name="log-out-outline" size={20} color={colors.error} /><Text style={s.logoutText}>Log out</Text></Pressable>
-    <Text style={s.localNotice}>Profile changes are stored locally on this device.</Text>
   </Screen>;
 }
 
@@ -424,6 +430,7 @@ export function EditVetProfileScreen({ navigation }: Props<'EditVetProfile'>) {
     { key: 'experience', label: 'Years of experience', required: true, keyboard: 'decimal-pad' }, { key: 'fee', label: 'Consultation fee (PKR)', required: true, keyboard: 'decimal-pad' },
   ];
   return <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><Screen safeTop={false} contentStyle={s.page}>
+    <ProfilePhoto name={user?.name} uri={user?.avatar} size="xl" editable />
     {fields.map((field) => <FormField key={field.key} label={field.label} required={field.required} error={submitted ? errors[field.key as keyof typeof errors] : undefined}><TextInput accessibilityLabel={field.label} value={form[field.key]} onChangeText={(value) => set(field.key, value)} keyboardType={field.keyboard} autoCapitalize={field.key === 'email' ? 'none' : 'words'} placeholderTextColor={colors.textMuted} style={s.input} /></FormField>)}
     {saveError ? <Text accessibilityRole="alert" style={s.error}>{saveError}</Text> : null}
     <PrimaryButton title="Save profile" loading={saving} onPress={() => void save()} />

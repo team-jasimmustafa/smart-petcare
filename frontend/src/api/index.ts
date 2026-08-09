@@ -74,6 +74,12 @@ export const authApi = {
     );
   },
 
+  async uploadAvatar(uri: string): Promise<User> {
+    const form = new FormData();
+    appendImage(form, uri);
+    return mapUser(await apiRequest<Record<string, unknown>>('/auth/me/avatar', { method: 'POST', form }));
+  },
+
   async forgotPassword(email: string): Promise<{ message: string; code?: string }> {
     return apiRequest('/auth/forgot-password', {
       auth: false,

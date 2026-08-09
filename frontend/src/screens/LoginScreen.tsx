@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
   View,
+  Image,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { NavigationProp } from '@react-navigation/native';
@@ -15,13 +16,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   InputField,
   OutlineButton,
-  PawLogo,
   PrimaryButton,
 } from '../components';
 import { colors, typography } from '../theme';
 import type { AuthStackParamList, RootStackParamList } from '../navigation/types';
 import { useAuth } from '../contexts';
 import { demoCredentials } from '../data/seed';
+
+const appLogo = require('../assets/logos/app-logo-mark.png');
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
@@ -77,7 +79,7 @@ export function LoginScreen({ navigation }: Props) {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.heading}>Welcome Back!</Text>
-        <PawLogo size={48} style={styles.logo} />
+        <Image source={appLogo} style={styles.logo} resizeMode="contain" accessibilityLabel="SmartPetCare logo" />
 
         <View style={styles.form}>
           <InputField
@@ -168,6 +170,8 @@ const styles = StyleSheet.create({
   },
   logo: {
     alignSelf: 'center',
+    width: 96,
+    height: 70,
     marginTop: 18,
     marginBottom: 28,
   },

@@ -106,6 +106,7 @@ type AuthContextValue = AsyncState & {
   resetPassword: (identifier: string, code: string, password: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateProfile: (patch: Partial<User>) => Promise<User>;
+  uploadAvatar: (uri: string) => Promise<User>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -221,6 +222,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
     [run],
   );
 
+  const uploadAvatar = useCallback(
+    (uri: string) =>
+      run(async () => {
+        const next = await authApi.uploadAvatar(uri);
+        setUser(next);
+        return next;
+      }),
+    [run],
+  );
+
   const value = useMemo(
     () => ({
       ...state,
@@ -234,6 +245,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       resetPassword,
       changePassword,
       updateProfile,
+      uploadAvatar,
     }),
     [
       changePassword,
@@ -245,6 +257,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       session,
       state,
       updateProfile,
+      uploadAvatar,
       user,
       verifyResetCode,
     ],

@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Card, FormField, ListRow, PrimaryButton, Screen, StateView } from '../../components';
+import { Card, FormField, ListRow, PrimaryButton, ProfilePhoto, Screen, StateView } from '../../components';
 import { useAuth, useData } from '../../contexts';
 import type { OwnerStackParamList } from '../../navigation/types';
 import type { NotificationPreferences } from '../../types';
@@ -29,34 +29,59 @@ type PrivacyProps = NativeStackScreenProps<OwnerStackParamList, 'PrivacyPolicy'>
 type AboutProps = NativeStackScreenProps<OwnerStackParamList, 'AboutUs'>;
 
 export function EditProfileScreen({ navigation }: EditProps) {
-  const { user } = useAuth();
-  const { saveUser } = useData();
+  const { user, updateProfile } = useAuth();
   const [name, setName] = useState(user?.name ?? '');
-  const [email, setEmail] = useState(user?.email ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [saving, setSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState('');
   const errors = {
     name: name.trim() ? '' : 'Name is required.',
-    email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? '' : 'Enter a valid email address.',
   };
   const save = async () => {
     setSubmitted(true);
-    if (!user || errors.name || errors.email) return;
+    setError('');
+    if (!user || errors.name) return;
     setSaving(true);
     try {
-      await saveUser({ ...user, name: name.trim(), email: email.trim().toLowerCase(), phone: phone.trim() || undefined });
+      await updateProfile({ name: name.trim(), phone: phone.trim() || undefined });
       navigation.goBack();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save your profile.');
     } finally {
       setSaving(false);
     }
   };
   return (
     <FormScreen>
-      <View style={styles.profileIcon}><Ionicons name="person-outline" size={36} color={colors.primary} /></View>
-      <FormField label="Full name" required error={submitted ? errors.name : undefined}><TextInput accessibilityLabel="Full name" value={name} onChangeText={setName} autoCapitalize="words" style={[styles.input, submitted && errors.name && styles.inputError]} /></FormField>
-      <FormField label="Email" required error={submitted ? errors.email : undefined}><TextInput accessibilityLabel="Email address" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" style={[styles.input, submitted && errors.email && styles.inputError]} /></FormField>
-      <FormField label="Phone number"><TextInput accessibilityLabel="Phone number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" style={styles.input} /></FormField>
+      <ProfilePhoto name={user?.name} uri={user?.avatar} size="xl" editable />
+      <FormField label="Full name" required error={submitted ? errors.name : undefined}>
+        <TextInput
+          accessibilityLabel="Full name"
+          value={name}
+          onChangeText={setName}
+          autoCapitalize="words"
+          style={[styles.input, submitted && errors.name && styles.inputError]}
+        />
+      </FormField>
+      <FormField label="Email" hint="Email cannot be changed from the app.">
+        <TextInput
+          accessibilityLabel="Email address"
+          value={user?.email ?? ''}
+          editable={false}
+          style={[styles.input, styles.inputDisabled]}
+        />
+      </FormField>
+      <FormField label="Phone number">
+        <TextInput
+          accessibilityLabel="Phone number"
+          value={phone}
+          onChangeText={setPhone}
+          keyboardType="phone-pad"
+          style={styles.input}
+        />
+      </FormField>
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
       <PrimaryButton title="Save Profile" loading={saving} onPress={() => void save()} />
     </FormScreen>
   );
@@ -254,6 +279,7 @@ const styles = StyleSheet.create({
   profileIcon: { width: 78, height: 78, borderRadius: 39, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
   lead: { ...typography.body, color: colors.textSecondary, lineHeight: 23, textAlign: 'center' },
   input: { minHeight: 52, paddingHorizontal: spacing.lg, borderRadius: radii.md, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.white, ...typography.body, color: colors.text },
+  inputDisabled: { backgroundColor: colors.surfaceMuted, color: colors.textSecondary },
   inputError: { borderColor: colors.error }, inputWrap: { minHeight: 52, paddingHorizontal: spacing.lg, borderRadius: radii.md, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.white, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   flexInput: { flex: 1, ...typography.body, color: colors.text }, localNotice: { ...typography.caption, color: colors.textMuted, textAlign: 'center' },
   errorText: { ...typography.bodySmall, color: colors.error, textAlign: 'center' },
