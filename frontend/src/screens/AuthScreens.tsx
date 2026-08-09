@@ -65,7 +65,7 @@ export function RegisterScreen({ navigation }: RegisterProps) {
     const next = {
       name: name.trim() ? undefined : 'Enter your full name.',
       email: /^\S+@\S+\.\S+$/.test(email.trim()) ? undefined : 'Enter a valid email.',
-      password: password.length >= 6 ? undefined : 'Use at least 6 characters.',
+      password: password.length >= 8 ? undefined : 'Use at least 8 characters.',
       confirm: confirm === password ? undefined : 'Passwords do not match.',
     };
     setErrors(next);
@@ -114,8 +114,11 @@ export function ForgotPasswordScreen({ navigation }: ForgotProps) {
       return;
     }
     try {
-      await requestPasswordReset(identifier);
-      navigation.navigate('OTPVerification', { identifier: identifier.trim().toLowerCase() });
+      const result = await requestPasswordReset(identifier);
+      navigation.navigate('OTPVerification', {
+        identifier: identifier.trim().toLowerCase(),
+        hintCode: result.code,
+      });
     } catch {
       // AuthContext exposes the user-facing error.
     }
@@ -133,27 +136,40 @@ export function ForgotPasswordScreen({ navigation }: ForgotProps) {
 type OTPProps = NativeStackScreenProps<AuthStackParamList, 'OTPVerification'>;
 
 export function OTPVerificationScreen({ navigation, route }: OTPProps) {
-  const [code, setCode] = useState('');
+  const { verifyResetCode, isLoading, error: authError } = useAuth();
+  const [code, setCode] = useState(route.params.hintCode ?? '');
   const [error, setError] = useState<string>();
-  const [loading, setLoading] = useState(false);
 
-  const verify = () => {
-    if (code !== '123456') {
-      setError('Enter the demo verification code 123456.');
+  const verify = async () => {
+    if (code.length !== 6) {
+      setError('Enter the 6-digit verification code.');
       return;
     }
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      navigation.navigate('NewPassword', { identifier: route.params.identifier });
-    }, 350);
+    try {
+      await verifyResetCode(route.params.identifier, code);
+      navigation.navigate('NewPassword', { identifier: route.params.identifier, code });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid code.');
+    }
   };
 
   return (
     <AuthFrame title="Verify your email" subtitle={`Enter the code sent to ${route.params.identifier}.`} onBack={navigation.goBack}>
-      <InputField label="Verification code" required leftIcon="keypad-outline" value={code} onChangeText={(value) => { setCode(value.replace(/\D/g, '').slice(0, 6)); setError(undefined); }} keyboardType="number-pad" maxLength={6} error={error} hint="Demo code: 123456" />
-      <PrimaryButton title="Verify Code" onPress={verify} loading={loading} />
-      <Text style={styles.footer}>Didn’t receive it? <Text style={styles.link}>Resend code</Text></Text>
+      <InputField
+        label="Verification code"
+        required
+        leftIcon="keypad-outline"
+        value={code}
+        onChangeText={(value) => {
+          setCode(value.replace(/\D/g, '').slice(0, 6));
+          setError(undefined);
+        }}
+        keyboardType="number-pad"
+        maxLength={6}
+        error={error ?? authError ?? undefined}
+        hint={route.params.hintCode ? `Dev code: ${route.params.hintCode}` : 'Check your email for the code.'}
+      />
+      <PrimaryButton title="Verify Code" onPress={() => void verify()} loading={isLoading} />
     </AuthFrame>
   );
 }
@@ -168,13 +184,13 @@ export function NewPasswordScreen({ navigation, route }: NewPasswordProps) {
 
   const submit = async () => {
     const next = {
-      password: password.length >= 6 ? undefined : 'Use at least 6 characters.',
+      password: password.length >= 8 ? undefined : 'Use at least 8 characters.',
       confirm: password === confirm ? undefined : 'Passwords do not match.',
     };
     setErrors(next);
     if (Object.values(next).some(Boolean)) return;
     try {
-      await resetPassword(route.params.identifier, password);
+      await resetPassword(route.params.identifier, route.params.code, password);
       navigation.popToTop();
     } catch {
       // AuthContext exposes the user-facing error.
@@ -187,7 +203,6 @@ export function NewPasswordScreen({ navigation, route }: NewPasswordProps) {
       <InputField label="Confirm password" required leftIcon="shield-checkmark-outline" value={confirm} onChangeText={setConfirm} isPassword error={errors.confirm} />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <PrimaryButton title="Reset Password" onPress={() => void submit()} loading={isLoading} />
-      <Text style={styles.mockNote}>Local demo only: the password is stored on this device, not in production-secure storage.</Text>
     </AuthFrame>
   );
 }

@@ -4,8 +4,8 @@ export type AuthStackParamList = {
   Login: undefined;
   Register: undefined;
   ForgotPassword: undefined;
-  OTPVerification: { identifier: string };
-  NewPassword: { identifier: string };
+  OTPVerification: { identifier: string; hintCode?: string };
+  NewPassword: { identifier: string; code: string };
 };
 
 export type OwnerTabParamList = {

@@ -1,9 +1,6 @@
 const express = require('express');
 const env = require('../config/env');
 const { isDatabaseConnected } = require('../config/db');
-const authRoutes = require('./authRoutes');
-const petRoutes = require('./petRoutes');
-const uploadRoutes = require('./uploadRoutes');
 
 const router = express.Router();
 
@@ -20,8 +17,24 @@ router.get('/health', (req, res) => {
   });
 });
 
-router.use('/auth', authRoutes);
-router.use('/pets', petRoutes);
-router.use('/uploads', uploadRoutes);
+router.use('/auth', require('./authRoutes'));
+router.use('/vets', require('./vetRoutes'));
+router.use('/pets', require('./petRoutes'));
+router.use('/uploads', require('./uploadRoutes'));
+
+router.use('/reminders', require('./reminderRoutes'));
+router.use('/vaccinations', require('./vaccinationRoutes'));
+router.use('/diet-plans', require('./dietPlanRoutes'));
+router.use('/tracking', require('./trackingRoutes'));
+router.use('/symptom-checks', require('./symptomRoutes'));
+
+router.use('/consultations', require('./consultationRoutes'));
+router.use('/payments', require('./paymentRoutes'));
+
+router.use('/alerts', require('./alertRoutes'));
+router.use('/notifications', require('./notificationRoutes'));
+router.use('/guidance', require('./guidanceRoutes'));
+
+router.use('/admin', require('./adminRoutes'));
 
 module.exports = router;

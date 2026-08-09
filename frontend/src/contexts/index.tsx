@@ -19,7 +19,6 @@ import type {
   SystemSettings,
   Payment,
   Pet,
-  PetAlert,
   RegistrationInput,
   Reminder,
   Session,
@@ -29,14 +28,25 @@ import type {
   Vaccination,
 } from '../types';
 import {
-  appDataRepository,
-  backendHealthService,
-  credentialRepository,
-  makeId,
-  mockAuthService,
-  sessionRepository,
-  type BackendHealth,
-} from '../services';
+  adminApi,
+  alertsApi,
+  authApi,
+  bootstrapAppData,
+  consultationsApi,
+  dietPlansApi,
+  getToken,
+  guidanceApi,
+  notificationsApi,
+  paymentsApi,
+  petsApi,
+  remindersApi,
+  setToken,
+  symptomsApi,
+  trackingApi,
+  vaccinationsApi,
+} from '../api';
+import { emptyAppData } from '../api/mappers';
+import { backendHealthService, type BackendHealth } from '../services';
 
 type AsyncState = {
   isLoading: boolean;
@@ -85,6 +95,163 @@ export function AppProvider({ children }: PropsWithChildren) {
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 
+type AuthContextValue = AsyncState & {
+  session: Session | null;
+  user: User | null;
+  login: (identifier: string, password: string) => Promise<User>;
+  logout: () => Promise<void>;
+  register: (input: RegistrationInput) => Promise<User>;
+  requestPasswordReset: (identifier: string) => Promise<{ message: string; code?: string }>;
+  verifyResetCode: (identifier: string, code: string) => Promise<void>;
+  resetPassword: (identifier: string, code: string, password: string) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  updateProfile: (patch: Partial<User>) => Promise<User>;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: PropsWithChildren) {
+  const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [state, setState] = useState<AsyncState>({ isLoading: true, error: null });
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await getToken();
+        if (!token) {
+          if (active) setState({ isLoading: false, error: null });
+          return;
+        }
+        const me = await authApi.me();
+        if (!active) return;
+        setUser(me);
+        setSession({ userId: me.id, issuedAt: new Date().toISOString() });
+        setState({ isLoading: false, error: null });
+      } catch {
+        await setToken(null);
+        if (active) {
+          setUser(null);
+          setSession(null);
+          setState({ isLoading: false, error: null });
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const run = useCallback(async <T,>(work: () => Promise<T>) => {
+    setState({ isLoading: true, error: null });
+    try {
+      const result = await work();
+      setState({ isLoading: false, error: null });
+      return result;
+    } catch (error) {
+      setState({ isLoading: false, error: getErrorMessage(error) });
+      throw error;
+    }
+  }, []);
+
+  const establish = useCallback((next: User) => {
+    setUser(next);
+    setSession({ userId: next.id, issuedAt: new Date().toISOString() });
+    return next;
+  }, []);
+
+  const login = useCallback(
+    (identifier: string, password: string) =>
+      run(async () => establish(await authApi.login(identifier, password))),
+    [establish, run],
+  );
+
+  const register = useCallback(
+    (input: RegistrationInput) =>
+      run(async () => {
+        const result = await authApi.register(input);
+        if (result.awaitingApproval) {
+          throw new Error('Account created. A veterinarian must be approved by an admin before signing in.');
+        }
+        return establish(result.user);
+      }),
+    [establish, run],
+  );
+
+  const logout = useCallback(
+    () =>
+      run(async () => {
+        await authApi.logout();
+        setUser(null);
+        setSession(null);
+      }),
+    [run],
+  );
+
+  const requestPasswordReset = useCallback(
+    (identifier: string) => run(() => authApi.forgotPassword(identifier)),
+    [run],
+  );
+
+  const verifyResetCode = useCallback(
+    (identifier: string, code: string) => run(() => authApi.verifyResetCode(identifier, code)),
+    [run],
+  );
+
+  const resetPassword = useCallback(
+    (identifier: string, code: string, password: string) =>
+      run(() => authApi.resetPassword(identifier, code, password)),
+    [run],
+  );
+
+  const changePassword = useCallback(
+    (currentPassword: string, newPassword: string) =>
+      run(() => authApi.changePassword(currentPassword, newPassword)),
+    [run],
+  );
+
+  const updateProfile = useCallback(
+    (patch: Partial<User>) =>
+      run(async () => {
+        const next = await authApi.updateProfile(patch);
+        setUser(next);
+        return next;
+      }),
+    [run],
+  );
+
+  const value = useMemo(
+    () => ({
+      ...state,
+      session,
+      user,
+      login,
+      logout,
+      register,
+      requestPasswordReset,
+      verifyResetCode,
+      resetPassword,
+      changePassword,
+      updateProfile,
+    }),
+    [
+      changePassword,
+      login,
+      logout,
+      register,
+      requestPasswordReset,
+      resetPassword,
+      session,
+      state,
+      updateProfile,
+      user,
+      verifyResetCode,
+    ],
+  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
 type DataContextValue = AsyncState & {
   data: AppData | null;
   reload: () => Promise<void>;
@@ -114,9 +281,10 @@ type DataContextValue = AsyncState & {
 const DataContext = createContext<DataContextValue | null>(null);
 
 export function DataProvider({ children }: PropsWithChildren) {
+  const { user } = useAuth();
   const [data, setData] = useState<AppData | null>(null);
   const dataRef = useRef<AppData | null>(null);
-  const [state, setState] = useState<AsyncState>({ isLoading: true, error: null });
+  const [state, setState] = useState<AsyncState>({ isLoading: false, error: null });
 
   const applyData = useCallback((next: AppData) => {
     dataRef.current = next;
@@ -124,27 +292,30 @@ export function DataProvider({ children }: PropsWithChildren) {
   }, []);
 
   const reload = useCallback(async () => {
+    if (!user) {
+      applyData(emptyAppData());
+      setState({ isLoading: false, error: null });
+      return;
+    }
     setState({ isLoading: true, error: null });
     try {
-      applyData(await appDataRepository.load());
+      applyData(await bootstrapAppData(user.role));
       setState({ isLoading: false, error: null });
     } catch (error) {
       setState({ isLoading: false, error: getErrorMessage(error) });
     }
-  }, [applyData]);
+  }, [applyData, user]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
 
-  const commit = useCallback(
-    async (producer: (current: AppData) => AppData) => {
-      const current = dataRef.current;
-      if (!current) throw new Error('App data is not ready.');
+  const patch = useCallback(
+    async (producer: (current: AppData) => AppData | Promise<AppData>) => {
+      const current = dataRef.current ?? emptyAppData();
       setState((value) => ({ ...value, error: null }));
-      const next = producer(current);
       try {
-        await appDataRepository.save(next);
+        const next = await producer(current);
         applyData(next);
       } catch (error) {
         const message = getErrorMessage(error);
@@ -155,20 +326,46 @@ export function DataProvider({ children }: PropsWithChildren) {
     [applyData],
   );
 
-  const saveUser = useCallback((value: User) => commit((d) => ({ ...d, users: upsert(d.users, value) })), [commit]);
-  const savePet = useCallback((value: Pet) => commit((d) => ({ ...d, pets: upsert(d.pets, value) })), [commit]);
+  const saveUser = useCallback(
+    (value: User) =>
+      patch(async (d) => {
+        const previous = d.users.find((item) => item.id === value.id);
+        if (user?.role === 'admin' && previous) {
+          if (value.accountStatus && value.accountStatus !== previous.accountStatus) {
+            const saved = await adminApi.setUserStatus(value.id, value.accountStatus);
+            return { ...d, users: upsert(d.users, saved) };
+          }
+          if (
+            value.vetApprovalStatus &&
+            value.vetApprovalStatus !== previous.vetApprovalStatus &&
+            (value.vetApprovalStatus === 'approved' || value.vetApprovalStatus === 'rejected')
+          ) {
+            const saved = await adminApi.setVetApproval(value.id, value.vetApprovalStatus);
+            return { ...d, users: upsert(d.users, saved) };
+          }
+        }
+        if (value.id === user?.id) {
+          const saved = await authApi.updateProfile(value);
+          return { ...d, users: upsert(d.users, saved) };
+        }
+        return { ...d, users: upsert(d.users, value) };
+      }),
+    [patch, user?.id, user?.role],
+  );
+
+  const savePet = useCallback(
+    (value: Pet) =>
+      patch(async (d) => {
+        const saved = await petsApi.save(value);
+        return { ...d, pets: upsert(d.pets, saved) };
+      }),
+    [patch],
+  );
+
   const removePet = useCallback(
     (id: string) =>
-      commit((d) => {
-        const consultationIds = new Set(
-          d.consultations.filter((item) => item.petId === id).map((item) => item.id),
-        );
-        const linkedPayments = d.payments.some(
-          (item) => item.consultationId && consultationIds.has(item.consultationId),
-        );
-        if (consultationIds.size || linkedPayments) {
-          throw new Error('This pet cannot be deleted because consultation or payment records must be retained.');
-        }
+      patch(async (d) => {
+        await petsApi.remove(id);
         return {
           ...d,
           pets: d.pets.filter((item) => item.id !== id),
@@ -178,145 +375,232 @@ export function DataProvider({ children }: PropsWithChildren) {
           dietPlans: d.dietPlans.filter((item) => item.petId !== id),
           symptomChecks: d.symptomChecks.filter((item) => item.petId !== id),
           tracking: d.tracking.filter((item) => item.petId !== id),
-          notifications: d.notifications.filter((item) => item.petId !== id),
-          messages: d.messages.filter((item) => !consultationIds.has(item.consultationId)),
         };
       }),
-    [commit],
+    [patch],
   );
+
   const saveReminder = useCallback(
-    (value: Reminder) => commit((d) => ({ ...d, reminders: upsert(d.reminders, value) })),
-    [commit],
+    (value: Reminder) =>
+      patch(async (d) => {
+        if (value.completedAt && value.id && !value.id.startsWith('reminder-')) {
+          const { completed, next } = await remindersApi.complete(value.id);
+          let reminders = upsert(d.reminders, completed);
+          if (next) reminders = upsert(reminders, next);
+          return { ...d, reminders };
+        }
+        const saved = await remindersApi.save(value);
+        return { ...d, reminders: upsert(d.reminders, saved) };
+      }),
+    [patch],
   );
+
   const removeReminder = useCallback(
-    (id: string) => commit((d) => ({ ...d, reminders: d.reminders.filter((item) => item.id !== id) })),
-    [commit],
+    (id: string) =>
+      patch(async (d) => {
+        await remindersApi.remove(id);
+        return { ...d, reminders: d.reminders.filter((item) => item.id !== id) };
+      }),
+    [patch],
   );
+
   const saveVaccination = useCallback(
-    (value: Vaccination) => commit((d) => ({ ...d, vaccinations: upsert(d.vaccinations, value) })),
-    [commit],
+    (value: Vaccination) =>
+      patch(async (d) => {
+        const saved = await vaccinationsApi.save(value);
+        return { ...d, vaccinations: upsert(d.vaccinations, saved) };
+      }),
+    [patch],
   );
+
   const saveDietPlan = useCallback(
-    (value: DietPlan) => commit((d) => ({ ...d, dietPlans: upsert(d.dietPlans, value) })),
-    [commit],
+    (value: DietPlan) =>
+      patch(async (d) => {
+        const saved = await dietPlansApi.save(value);
+        const dietPlans = d.dietPlans
+          .filter((item) => !(saved.active && item.petId === saved.petId && item.id !== saved.id))
+          .map((item) =>
+            saved.active && item.petId === saved.petId && item.id !== saved.id
+              ? { ...item, active: false }
+              : item,
+          );
+        return { ...d, dietPlans: upsert(dietPlans, saved) };
+      }),
+    [patch],
   );
+
   const saveSymptomCheck = useCallback(
-    (value: SymptomCheck) => commit((d) => ({ ...d, symptomChecks: upsert(d.symptomChecks, value) })),
-    [commit],
+    (value: SymptomCheck) =>
+      patch(async (d) => {
+        const saved = await symptomsApi.create(value);
+        return { ...d, symptomChecks: upsert(d.symptomChecks, saved) };
+      }),
+    [patch],
   );
+
   const saveConsultation = useCallback(
-    (value: Consultation) => commit((d) => ({ ...d, consultations: upsert(d.consultations, value) })),
-    [commit],
+    (value: Consultation) =>
+      patch(async (d) => {
+        const existing = d.consultations.find((item) => item.id === value.id);
+        if (!existing || value.id.startsWith('consult-')) {
+          const created = await consultationsApi.create({
+            petId: value.petId,
+            vetId: value.vetId,
+            reason: value.reason,
+            scheduledAt: value.scheduledAt,
+          });
+          return { ...d, consultations: upsert(d.consultations, created) };
+        }
+        if (value.status !== existing.status) {
+          const updated = await consultationsApi.updateStatus(value.id, value.status);
+          return { ...d, consultations: upsert(d.consultations, updated) };
+        }
+        if (value.report && value.report !== existing.report) {
+          const updated = await consultationsApi.saveReport(value.id, value.report);
+          return { ...d, consultations: upsert(d.consultations, updated) };
+        }
+        return { ...d, consultations: upsert(d.consultations, value) };
+      }),
+    [patch],
   );
+
   const sendMessage = useCallback(
     async (value: Omit<ChatMessage, 'id' | 'sentAt'>) => {
-      const message: ChatMessage = {
-        ...value,
-        id: makeId('message'),
-        sentAt: new Date().toISOString(),
-      };
-      await commit((d) => ({ ...d, messages: [...d.messages, message] }));
+      const message = await consultationsApi.sendMessage(value.consultationId, value.body);
+      await patch((d) => ({ ...d, messages: [...d.messages, message] }));
       return message;
     },
-    [commit],
+    [patch],
   );
+
   const savePayment = useCallback(
-    (value: Payment) => commit((d) => {
-      if (
-        value.status === 'paid' &&
-        value.consultationId &&
-        d.payments.some(
-          (item) =>
-            item.id !== value.id &&
-            item.consultationId === value.consultationId &&
-            item.status === 'paid',
-        )
-      ) {
-        throw new Error('This consultation has already been paid.');
-      }
-      return { ...d, payments: upsert(d.payments, value) };
-    }),
-    [commit],
+    (value: Payment) =>
+      patch(async (d) => {
+        if (!value.id || value.id.startsWith('payment-')) {
+          const created = await paymentsApi.create({
+            consultationId: value.consultationId,
+            amountCents: value.amountCents,
+            methodLabel: value.methodLabel,
+            currency: value.currency,
+          });
+          let payment = created;
+          if (value.status === 'paid') {
+            payment = await paymentsApi.setStatus(created.id, 'paid');
+          }
+          return { ...d, payments: upsert(d.payments, payment) };
+        }
+        if (value.status) {
+          const updated = await paymentsApi.setStatus(value.id, value.status);
+          return { ...d, payments: upsert(d.payments, updated) };
+        }
+        return { ...d, payments: upsert(d.payments, value) };
+      }),
+    [patch],
   );
+
   const saveGuidance = useCallback(
-    (value: GuidanceArticle) => commit((d) => ({ ...d, guidance: upsert(d.guidance, value) })),
-    [commit],
+    (value: GuidanceArticle) =>
+      patch(async (d) => {
+        const saved = await guidanceApi.save(value);
+        return { ...d, guidance: upsert(d.guidance, saved) };
+      }),
+    [patch],
   );
+
   const removeGuidance = useCallback(
-    (id: string) => commit((d) => ({ ...d, guidance: d.guidance.filter((item) => item.id !== id) })),
-    [commit],
+    (id: string) =>
+      patch(async (d) => {
+        await guidanceApi.remove(id);
+        return { ...d, guidance: d.guidance.filter((item) => item.id !== id) };
+      }),
+    [patch],
   );
+
   const saveNotificationPreferences = useCallback(
     (value: NotificationPreferences) =>
-      commit((d) => ({
-        ...d,
-        notificationPreferences: [
-          ...d.notificationPreferences.filter((item) => item.userId !== value.userId),
-          value,
-        ],
-      })),
-    [commit],
+      patch(async (d) => {
+        const saved = await notificationsApi.savePreferences(value);
+        return {
+          ...d,
+          notificationPreferences: [
+            ...d.notificationPreferences.filter((item) => item.userId !== saved.userId),
+            saved,
+          ],
+        };
+      }),
+    [patch],
   );
+
   const saveNotification = useCallback(
-    (value: NotificationEvent) => commit((d) => ({ ...d, notifications: upsert(d.notifications, value) })),
-    [commit],
+    (value: NotificationEvent) =>
+      patch(async (d) => ({ ...d, notifications: upsert(d.notifications, value) })),
+    [patch],
   );
+
   const markNotificationRead = useCallback(
-    (id: string) => commit((d) => ({
-      ...d,
-      notifications: d.notifications.map((item) =>
-        item.id === id ? { ...item, readAt: item.readAt ?? new Date().toISOString() } : item,
-      ),
-    })),
-    [commit],
+    (id: string) =>
+      patch(async (d) => {
+        await notificationsApi.markRead(id);
+        return {
+          ...d,
+          notifications: d.notifications.map((item) =>
+            item.id === id ? { ...item, readAt: item.readAt ?? new Date().toISOString() } : item,
+          ),
+        };
+      }),
+    [patch],
   );
+
   const markUserNotificationsRead = useCallback(
-    (userId: string, ids: string[]) => commit((d) => {
-      const existing = new Set(
-        d.notificationReadState
-          .filter((item) => item.userId === userId)
-          .map((item) => item.notificationId),
-      );
-      const readAt = new Date().toISOString();
-      return {
-        ...d,
-        notificationReadState: [
-          ...d.notificationReadState,
-          ...ids
-            .filter((id) => !existing.has(id))
-            .map((notificationId) => ({ userId, notificationId, readAt })),
-        ],
-      };
-    }),
-    [commit],
+    (_userId: string, ids: string[]) =>
+      patch(async (d) => {
+        await Promise.all(ids.map((id) => notificationsApi.markRead(id).catch(() => undefined)));
+        const readAt = new Date().toISOString();
+        return {
+          ...d,
+          notifications: d.notifications.map((item) =>
+            ids.includes(item.id) ? { ...item, readAt: item.readAt ?? readAt } : item,
+          ),
+        };
+      }),
+    [patch],
   );
+
   const saveTrackingEntry = useCallback(
-    (value: TrackingEntry) => commit((d) => ({ ...d, tracking: upsert(d.tracking, value) })),
-    [commit],
+    (value: TrackingEntry) =>
+      patch(async (d) => {
+        const saved = await trackingApi.save(value);
+        return { ...d, tracking: upsert(d.tracking, saved) };
+      }),
+    [patch],
   );
+
   const markAlertRead = useCallback(
     (id: string) =>
-      commit((d) => ({
-        ...d,
-        alerts: d.alerts.map((alert) =>
-          alert.id === id ? { ...alert, readAt: alert.readAt ?? new Date().toISOString() } : alert,
-        ),
-      })),
-    [commit],
+      patch(async (d) => {
+        await alertsApi.markRead(id);
+        return {
+          ...d,
+          alerts: d.alerts.map((alert) =>
+            alert.id === id ? { ...alert, readAt: alert.readAt ?? new Date().toISOString() } : alert,
+          ),
+        };
+      }),
+    [patch],
   );
+
   const saveSystemSettings = useCallback(
-    (value: SystemSettings) => commit((d) => ({ ...d, systemSettings: value })),
-    [commit],
+    (value: SystemSettings) =>
+      patch(async (d) => {
+        const saved = await adminApi.saveSettings(value);
+        return { ...d, systemSettings: saved };
+      }),
+    [patch],
   );
+
   const reset = useCallback(async () => {
-    setState({ isLoading: true, error: null });
-    try {
-      applyData(await appDataRepository.reset());
-      setState({ isLoading: false, error: null });
-    } catch (error) {
-      setState({ isLoading: false, error: getErrorMessage(error) });
-    }
-  }, [applyData]);
+    await reload();
+  }, [reload]);
 
   const value = useMemo<DataContextValue>(
     () => ({
@@ -346,146 +630,41 @@ export function DataProvider({ children }: PropsWithChildren) {
       saveSystemSettings,
     }),
     [
-      data, markAlertRead, markNotificationRead, markUserNotificationsRead, reload, removePet, removeReminder, reset, saveConsultation, saveDietPlan,
-      removeGuidance, saveGuidance, saveNotificationPreferences, savePayment, savePet, saveReminder, saveSymptomCheck,
-      saveNotification, saveSystemSettings, saveTrackingEntry, saveUser, saveVaccination, sendMessage, state,
+      data,
+      markAlertRead,
+      markNotificationRead,
+      markUserNotificationsRead,
+      reload,
+      removeGuidance,
+      removePet,
+      removeReminder,
+      reset,
+      saveConsultation,
+      saveDietPlan,
+      saveGuidance,
+      saveNotification,
+      saveNotificationPreferences,
+      savePayment,
+      savePet,
+      saveReminder,
+      saveSymptomCheck,
+      saveSystemSettings,
+      saveTrackingEntry,
+      saveUser,
+      saveVaccination,
+      sendMessage,
+      state,
     ],
   );
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }
 
-type AuthContextValue = AsyncState & {
-  session: Session | null;
-  user: User | null;
-  login: (identifier: string, password: string) => Promise<User>;
-  logout: () => Promise<void>;
-  register: (input: RegistrationInput) => Promise<User>;
-  requestPasswordReset: (identifier: string) => Promise<void>;
-  resetPassword: (identifier: string, password: string) => Promise<void>;
-  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
-};
-
-const AuthContext = createContext<AuthContextValue | null>(null);
-
-export function AuthProvider({ children }: PropsWithChildren) {
-  const { data, isLoading: isDataLoading, saveUser } = useData();
-  const [session, setSession] = useState<Session | null>(null);
-  const [state, setState] = useState<AsyncState>({ isLoading: true, error: null });
-
-  useEffect(() => {
-    let active = true;
-    sessionRepository
-      .load()
-      .then((stored) => {
-        if (active) {
-          setSession(stored);
-          setState({ isLoading: false, error: null });
-        }
-      })
-      .catch((error) => active && setState({ isLoading: false, error: getErrorMessage(error) }));
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const establishSession = useCallback(async (user: User) => {
-    const next = { userId: user.id, issuedAt: new Date().toISOString() };
-    await sessionRepository.save(next);
-    setSession(next);
-    return user;
-  }, []);
-
-  const run = useCallback(async <T,>(work: () => Promise<T>) => {
-    setState({ isLoading: true, error: null });
-    try {
-      const result = await work();
-      setState({ isLoading: false, error: null });
-      return result;
-    } catch (error) {
-      setState({ isLoading: false, error: getErrorMessage(error) });
-      throw error;
-    }
-  }, []);
-
-  const login = useCallback(
-    (identifier: string, password: string) =>
-      run(async () => establishSession(await mockAuthService.login(identifier, password, data?.users ?? []))),
-    [data?.users, establishSession, run],
-  );
-  const register = useCallback(
-    (input: RegistrationInput) =>
-      run(async () => {
-        const created = await mockAuthService.register(input, data?.users ?? []);
-        await saveUser(created);
-        await credentialRepository.set(created, input.password);
-        return establishSession(created);
-      }),
-    [data?.users, establishSession, run, saveUser],
-  );
-  const logout = useCallback(
-    () =>
-      run(async () => {
-        await sessionRepository.clear();
-        setSession(null);
-      }),
-    [run],
-  );
-  const requestPasswordReset = useCallback(
-    (identifier: string) => run(() => mockAuthService.requestPasswordReset(identifier, data?.users ?? [])),
-    [data?.users, run],
-  );
-  const resetPassword = useCallback(
-    (identifier: string, password: string) =>
-      run(async () => {
-        if (password.length < 6) throw new Error('Use a password of at least 6 characters.');
-        const normalized = identifier.trim().toLowerCase();
-        const account = data?.users.find((candidate) => candidate.email.toLowerCase() === normalized);
-        if (!account) throw new Error('No account was found for that email.');
-        await credentialRepository.set(account, password);
-      }),
-    [data?.users, run],
-  );
-  const sessionUser = data?.users.find((candidate) => candidate.id === session?.userId) ?? null;
-  const user = sessionUser?.accountStatus === 'active' &&
-    (sessionUser.role !== 'vet' || sessionUser.vetApprovalStatus === 'approved')
-    ? sessionUser
-    : null;
-  const changePassword = useCallback(
-    (currentPassword: string, newPassword: string) =>
-      run(async () => {
-        if (!user) throw new Error('You must be signed in to change your password.');
-        if (!(await credentialRepository.verify(user, currentPassword))) {
-          throw new Error('Current password is incorrect.');
-        }
-        if (newPassword.length < 8) throw new Error('Use a password of at least 8 characters.');
-        await credentialRepository.set(user, newPassword);
-      }),
-    [run, user],
-  );
-  const value = useMemo(
-    () => ({
-      ...state,
-      isLoading: state.isLoading || isDataLoading,
-      session,
-      user,
-      login,
-      logout,
-      register,
-      requestPasswordReset,
-      resetPassword,
-      changePassword,
-    }),
-    [changePassword, isDataLoading, login, logout, register, requestPasswordReset, resetPassword, session, state, user],
-  );
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
 export function AppProviders({ children }: PropsWithChildren) {
   return (
     <AppProvider>
-      <DataProvider>
-        <AuthProvider>{children}</AuthProvider>
-      </DataProvider>
+      <AuthProvider>
+        <DataProvider>{children}</DataProvider>
+      </AuthProvider>
     </AppProvider>
   );
 }

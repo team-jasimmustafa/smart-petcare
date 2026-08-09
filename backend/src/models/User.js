@@ -26,6 +26,10 @@ const userSchema = new mongoose.Schema(
 
     accountStatus: { type: String, enum: ['active', 'suspended'], default: 'active' },
     vetApprovalStatus: { type: String, enum: ['pending', 'approved', 'rejected'] },
+
+    // Only the hash is kept, so a database leak does not hand out working reset codes.
+    passwordResetHash: { type: String, select: false },
+    passwordResetExpires: { type: Date, select: false },
   },
   { timestamps: true }
 );
@@ -45,6 +49,22 @@ userSchema.methods.comparePassword = function comparePassword(candidate) {
   return bcrypt.compare(candidate, this.password);
 };
 
+userSchema.methods.setResetCode = async function setResetCode(code, ttlMinutes = 10) {
+  this.passwordResetHash = await bcrypt.hash(code, 10);
+  this.passwordResetExpires = new Date(Date.now() + ttlMinutes * 60 * 1000);
+};
+
+userSchema.methods.isResetCodeValid = async function isResetCodeValid(code) {
+  if (!this.passwordResetHash || !this.passwordResetExpires) return false;
+  if (this.passwordResetExpires.getTime() < Date.now()) return false;
+  return bcrypt.compare(code, this.passwordResetHash);
+};
+
+userSchema.methods.clearResetCode = function clearResetCode() {
+  this.passwordResetHash = undefined;
+  this.passwordResetExpires = undefined;
+};
+
 userSchema.set('toJSON', {
   virtuals: true,
   versionKey: false,
@@ -52,6 +72,8 @@ userSchema.set('toJSON', {
     ret.id = ret._id?.toString();
     delete ret._id;
     delete ret.password;
+    delete ret.passwordResetHash;
+    delete ret.passwordResetExpires;
     return ret;
   },
 });

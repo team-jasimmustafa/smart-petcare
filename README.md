@@ -92,22 +92,107 @@ Scan the QR code with Expo Go. Health check: `GET http://localhost:5000/api/heal
 All responses are `{ success, data }` on success and `{ success, message }` on failure.
 Protected routes need an `Authorization: Bearer <token>` header.
 
+### Interactive docs (Swagger)
+
+With the API running, open **<http://localhost:5000/api/docs>** — or
+<https://smart-petcare.onrender.com/api/docs> for the deployed one. The raw OpenAPI
+document is at `/api/docs.json`.
+
+To call a protected endpoint from the browser: run `POST /auth/login`, copy the `token`
+out of the response, click **Authorize** at the top right, paste the token, then use
+"Try it out" on any endpoint.
+
+Owners only ever see their own records. Vets may read the pets and history of
+patients they are consulting on; administrators see everything.
+
+### Auth and profile
+
 | Method | Endpoint | Auth | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/health` | — | Service, database and Cloudinary status |
 | POST | `/api/auth/register` | — | Create an owner or vet account, returns a JWT |
 | POST | `/api/auth/login` | — | Sign in, returns a JWT |
-| GET | `/api/auth/me` | yes | Current user |
-| PATCH | `/api/auth/me` | yes | Update own profile |
+| GET/PATCH | `/api/auth/me` | yes | Read or update own profile |
 | POST | `/api/auth/me/avatar` | yes | Upload avatar (multipart `image`) |
-| GET | `/api/pets` | yes | List pets (owners see only their own) |
-| POST | `/api/pets` | yes | Create a pet, optional `image` file |
-| GET | `/api/pets/:id` | yes | Single pet |
-| PATCH | `/api/pets/:id` | yes | Update a pet, optional new `image` |
-| DELETE | `/api/pets/:id` | yes | Delete a pet and its Cloudinary image |
-| POST | `/api/pets/:id/image` | yes | Replace a pet photo |
-| POST | `/api/uploads/:scope` | yes | Standalone upload, returns the URL |
-| DELETE | `/api/uploads` | yes | Delete an asset by `publicId` |
+| POST | `/api/auth/forgot-password` | — | Issue a 6-digit reset code |
+| POST | `/api/auth/verify-reset-code` | — | Check a code before showing the new-password form |
+| POST | `/api/auth/reset-password` | — | Set a new password using the code |
+| POST | `/api/auth/change-password` | yes | Change password while signed in |
+| GET | `/api/vets` | yes | Approved-vet directory; `?specialty=`, `?q=` |
+| GET | `/api/vets/specialties` | yes | Distinct specialties for filter chips |
+| GET | `/api/vets/:id` | yes | Single vet profile |
+
+New vet accounts start as `pending`: registration returns no token and login is refused
+until an admin approves them.
+
+No mail provider is wired up yet, so `forgot-password` returns the code in its response
+**only when `NODE_ENV=development`**. In production the code is generated and stored but
+never returned, which means the flow needs an email or SMS provider before it is usable
+live. Codes are stored hashed, expire after 10 minutes, and are single-use.
+
+### Pets and uploads
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET/POST | `/api/pets` | List or create pets (optional `image` file) |
+| GET/PATCH/DELETE | `/api/pets/:id` | Single pet; delete also removes its image |
+| POST | `/api/pets/:id/image` | Replace a pet photo |
+| POST | `/api/uploads/:scope` | Standalone upload, returns the URL |
+| DELETE | `/api/uploads` | Delete an asset by `publicId` |
+
+### Health records
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| CRUD | `/api/reminders` | Reminders; `POST /:id/complete` rolls a repeating one forward |
+| CRUD | `/api/vaccinations` | Vaccinations; `GET /due` lists due and overdue shots |
+| CRUD | `/api/diet-plans` | Diet plans; `POST /:id/activate`, one active plan per pet |
+| CRUD | `/api/tracking` | Weight/activity entries; `GET /summary?pet=` per-kind latest |
+| GET/POST | `/api/symptom-checks` | Symptom triage; urgency is computed server-side |
+
+### Consultations, chat and payments
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET/POST | `/api/consultations` | Owners book; vets and admins see their own queue |
+| PATCH | `/api/consultations/:id/status` | Enforced lifecycle, see below |
+| PATCH | `/api/consultations/:id/report` | Vet files a report and completes the visit |
+| GET/POST | `/api/consultations/:id/messages` | Chat; accepts text or a multipart `image` |
+| POST | `/api/consultations/:id/messages/read` | Mark the other party's messages read |
+| GET/POST | `/api/payments` | Payments; `PATCH /:id/status`, `POST /:id/refund` |
+
+Consultation lifecycle: `requested → scheduled → active → completed`, with
+`cancelled` reachable until completion. Only the assigned vet or an admin can move a
+consultation forward; the owner can only cancel. A consultation can carry at most one
+`paid` payment, enforced by both the controller and a partial unique index.
+
+### Alerts, notifications and guidance
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET/POST | `/api/alerts` | Health alerts; `PATCH /:id/read`, `POST /read-all` |
+| GET/PATCH | `/api/notifications/preferences` | Per-user channel preferences |
+| GET | `/api/notifications` | Events; `GET /unread-count`, `POST /read-all` |
+| GET | `/api/guidance` | **Public** — first-aid articles, filter by `category`, `species`, `q` |
+| POST/PATCH/DELETE | `/api/guidance/:id` | Admin only, optional `image` |
+
+### Administration
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/admin/stats` | Dashboard counts and paid revenue |
+| GET | `/api/admin/users` | Search and filter accounts |
+| PATCH | `/api/admin/users/:id/status` | Suspend or reactivate an account |
+| GET | `/api/admin/vet-approvals` | Vets awaiting approval |
+| PATCH | `/api/admin/vet-approvals/:id` | Approve or reject a vet |
+| GET/PATCH | `/api/admin/settings` | Maintenance mode and related flags |
+
+### Smoke test
+
+`npm run smoke` drives every endpoint above against a running server and prints a
+pass/fail line per check. It **drops the database it connects to** when it finishes, so
+only ever point it at a throwaway database — set `MONGO_URI` to something like
+`.../smartpetcare-dev` first.
 
 ### Image storage
 
