@@ -43,8 +43,22 @@ cp frontend/.env.example frontend/.env
 ```
 MONGO_URI=mongodb+srv://<user>:<password>@cluster0.xxxxx.mongodb.net/smartpetcare
 JWT_SECRET=some-long-random-string
+JWT_EXPIRES_IN=30d
 PORT=5000
+NODE_ENV=development
+CORS_ORIGIN=*
+
+CLOUDINARY_CLOUD_NAME=<cloud-name>
+CLOUDINARY_API_KEY=<api-key>
+CLOUDINARY_API_SECRET=<api-secret>
+CLOUDINARY_FOLDER=smart-petcare
+
+MAX_UPLOAD_BYTES=5242880
 ```
+
+`MONGO_URI` and `JWT_SECRET` are mandatory — the API refuses to start without them.
+The Cloudinary values come from your Cloudinary dashboard under **Product Environment
+Credentials**; without them the server still runs but rejects every image upload.
 
 **frontend/.env**
 ```
@@ -71,6 +85,51 @@ npx expo start
 ```
 
 Scan the QR code with Expo Go. Health check: `GET http://localhost:5000/api/health`
+(it reports `degraded` with HTTP 503 if MongoDB is not connected).
+
+## API
+
+All responses are `{ success, data }` on success and `{ success, message }` on failure.
+Protected routes need an `Authorization: Bearer <token>` header.
+
+| Method | Endpoint | Auth | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/health` | — | Service, database and Cloudinary status |
+| POST | `/api/auth/register` | — | Create an owner or vet account, returns a JWT |
+| POST | `/api/auth/login` | — | Sign in, returns a JWT |
+| GET | `/api/auth/me` | yes | Current user |
+| PATCH | `/api/auth/me` | yes | Update own profile |
+| POST | `/api/auth/me/avatar` | yes | Upload avatar (multipart `image`) |
+| GET | `/api/pets` | yes | List pets (owners see only their own) |
+| POST | `/api/pets` | yes | Create a pet, optional `image` file |
+| GET | `/api/pets/:id` | yes | Single pet |
+| PATCH | `/api/pets/:id` | yes | Update a pet, optional new `image` |
+| DELETE | `/api/pets/:id` | yes | Delete a pet and its Cloudinary image |
+| POST | `/api/pets/:id/image` | yes | Replace a pet photo |
+| POST | `/api/uploads/:scope` | yes | Standalone upload, returns the URL |
+| DELETE | `/api/uploads` | yes | Delete an asset by `publicId` |
+
+### Image storage
+
+Images are never written to disk. Multer keeps the file in memory, the server streams
+it to Cloudinary, and only the resulting metadata is saved in MongoDB:
+
+```json
+{ "url": "https://res.cloudinary.com/.../pets/abc.jpg", "publicId": "smart-petcare/pets/abc",
+  "width": 1200, "height": 900, "format": "jpg", "bytes": 184320 }
+```
+
+`publicId` is what lets the API delete the remote asset when a photo is replaced or the
+document is removed. Uploads are limited to 5 MB and to JPEG/PNG/WebP/HEIC, and every
+image is capped at 1200×1200 with automatic quality on the way in.
+Valid `:scope` values are `pets`, `avatars`, `guidance`, `chat`, `misc`.
+
+Example:
+```bash
+curl -X POST http://localhost:5000/api/uploads/pets \
+  -H "Authorization: Bearer <token>" \
+  -F "image=@milo.jpg"
+```
 
 ## Branch strategy
 
@@ -95,7 +154,8 @@ Open PRs into `dev`; merge `dev` → `main` at the end of a sprint.
 2. **Root Directory:** `backend`
 3. **Build Command:** `npm install`
 4. **Start Command:** `node index.js`
-5. Add env vars: `MONGO_URI`, `JWT_SECRET`, `PORT`
+5. Add env vars: `MONGO_URI`, `JWT_SECRET`, `PORT`, `NODE_ENV=production`,
+   `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 6. Deploy — note the URL (e.g. `https://smart-petcare-api.onrender.com`)
 
 Free-tier services sleep after inactivity (~30–60s cold start).

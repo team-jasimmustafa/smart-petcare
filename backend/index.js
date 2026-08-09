@@ -1,33 +1,24 @@
-require('dotenv').config();
-const express = require('express');
-const mongoose = require('mongoose');
-const cors = require('cors');
+const env = require('./src/config/env');
+const app = require('./src/app');
+const { connectDatabase } = require('./src/config/db');
 
-const app = express();
+async function start() {
+  await connectDatabase();
 
-app.use(cors());
-app.use(express.json());
+  const server = app.listen(env.port, () => {
+    console.log(`Server running on port ${env.port} (${env.nodeEnv})`);
+  });
 
-const MONGO_URI = process.env.MONGO_URI;
+  const shutdown = (signal) => {
+    console.log(`${signal} received, shutting down`);
+    server.close(() => process.exit(0));
+  };
 
-if (!MONGO_URI) {
-  console.warn('Warning: MONGO_URI is not set. Set it in backend/.env');
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-mongoose
-  .connect(MONGO_URI || 'mongodb://127.0.0.1:27017/smartpetcare')
-  .then(() => console.log('MongoDB connected'))
-  .catch((err) => console.error('MongoDB connection error:', err.message));
-
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    service: 'smart-petcare-api',
-    timestamp: new Date().toISOString(),
-  });
-});
-
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+start().catch((error) => {
+  console.error('Failed to start server:', error.message);
+  process.exit(1);
 });
