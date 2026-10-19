@@ -48,7 +48,7 @@ export function SymptomCheckerScreen({ route, navigation }: CheckerProps) {
       const check: SymptomCheck = {
         id: makeId('check'), petId: selectedPetId,
         answers: [...symptoms.map((symptom) => ({ symptom, present: selected.includes(symptom) })), { symptom: 'Severity', present: true, detail: severity }, { symptom: 'Duration', present: true, detail: duration }, { symptom: 'Owner notes', present: Boolean(detail.trim()), detail: detail.trim() }],
-        summary: summaryFor(urgency), urgency, guidanceIds: urgency === 'emergency' ? ['guide-emergency'] : ['guide-appetite'], createdAt: new Date().toISOString(),
+        summary: summaryFor(urgency), urgency, guidanceIds: urgency === 'emergency' ? ['fa_not_breathing', 'fa_choking'] : ['dc_wellness', 'dc_nutrition'], createdAt: new Date().toISOString(),
       };
       try { await saveSymptomCheck(check); navigation.navigate('SymptomResult', { checkId: check.id }); } catch { setError('The analysis could not be saved. Please try again.'); setAnalyzing(false); }
     }, 900);

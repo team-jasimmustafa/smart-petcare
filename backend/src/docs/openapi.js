@@ -2898,6 +2898,55 @@ module.exports = {
       },
     },
 
+    '/notifications/push-token': {
+      post: {
+        tags: ['Notifications'],
+        operationId: 'registerPushToken',
+        summary: 'Register an Expo push token for this account',
+        requestBody: {
+          required: true,
+          content: jsonContent(
+            {
+              type: 'object',
+              required: ['token'],
+              properties: {
+                token: { type: 'string', example: 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]' },
+              },
+            },
+            { token: 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]' }
+          ),
+        },
+        responses: {
+          200: okObject('Token registered.', { registered: { type: 'boolean', example: true } }),
+          400: responseRef('BadRequest'),
+          401: responseRef('Unauthorized'),
+        },
+      },
+      delete: {
+        tags: ['Notifications'],
+        operationId: 'unregisterPushToken',
+        summary: 'Remove an Expo push token from this account',
+        requestBody: {
+          required: true,
+          content: jsonContent(
+            {
+              type: 'object',
+              required: ['token'],
+              properties: {
+                token: { type: 'string', example: 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]' },
+              },
+            },
+            { token: 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]' }
+          ),
+        },
+        responses: {
+          200: okObject('Token removed.', { registered: { type: 'boolean', example: false } }),
+          400: responseRef('BadRequest'),
+          401: responseRef('Unauthorized'),
+        },
+      },
+    },
+
     '/notifications/unread-count': {
       get: {
         tags: ['Notifications'],

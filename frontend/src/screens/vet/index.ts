@@ -7,6 +7,7 @@ export {
   PatientHealthRecordsScreen,
   PatientsScreen,
   VetChatScreen,
+  VetClientChatScreen,
   VetDashboardScreen,
   VetNotificationsScreen,
   VetProfileScreen,

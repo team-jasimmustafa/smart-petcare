@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Badge, Card, ConfirmModal, PrimaryButton, Screen, SegmentedControl, StateView } from '../../components';
+import { Badge, Card, ConfirmModal, DateTimeField, formatLocalDateTime, KeyboardScreen, PrimaryButton, Screen, SegmentedControl, StateView } from '../../components';
 import { useAuth, useData } from '../../contexts';
 import type { OwnerStackParamList } from '../../navigation/types';
 import { makeId } from '../../services';
@@ -33,13 +33,14 @@ export function RemindersScreen({ route, navigation }: ListProps) {
 
 export function ReminderDetailsScreen({ route, navigation }: DetailProps) {
   const { user } = useAuth();
-  const { data, saveReminder, removeReminder } = useData();
+  const { data, isLoading, saveReminder, removeReminder } = useData();
   const petIds = new Set(data?.pets.filter((value) => value.ownerId === user?.id).map((value) => value.id));
   const item = data?.reminders.find((value) =>
     value.id === route.params.reminderId && petIds.has(value.petId));
   const pet = data?.pets.find((value) => value.id === item?.petId && value.ownerId === user?.id);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  if (isLoading && !data) return <Screen scroll={false} safeTop={false}><StateView loading title="Loading reminder" /></Screen>;
   if (!item || !pet) return <Screen scroll={false} safeTop={false}><StateView title="Reminder not found" actionLabel="Go Back" onAction={navigation.goBack} /></Screen>;
   const remove = async () => { setDeleting(true); try { await removeReminder(item.id); navigation.goBack(); } finally { setDeleting(false); } };
   return <Screen safeTop={false} contentStyle={healthStyles.content}><View style={healthStyles.between}><Text style={healthStyles.title}>{item.title}</Text><Badge label={item.completedAt ? 'Completed' : isOverdue(item) ? 'Overdue' : 'Active'} tone={item.completedAt ? 'success' : isOverdue(item) ? 'error' : 'primary'} /></View><Card style={healthStyles.cardGap}><Text style={healthStyles.meta}>Pet</Text><Text style={healthStyles.cardTitle}>{pet.name}</Text><View style={healthStyles.divider} /><Text style={healthStyles.meta}>Type</Text><Text style={healthStyles.cardTitle}>{capitalize(item.kind)}</Text><View style={healthStyles.divider} /><Text style={healthStyles.meta}>Due</Text><Text style={healthStyles.cardTitle}>{formatDate(item.dueAt)}</Text><View style={healthStyles.divider} /><Text style={healthStyles.meta}>Repeat</Text><Text style={healthStyles.cardTitle}>{item.repeat ? capitalize(item.repeat) : 'Does not repeat'}</Text>{item.notes ? <><View style={healthStyles.divider} /><Text style={healthStyles.meta}>{item.notes}</Text></> : null}</Card>{!item.completedAt ? <PrimaryButton title="Mark Complete" onPress={() => void saveReminder({ ...item, completedAt: new Date().toISOString() })} /> : null}<PrimaryButton title="Edit Reminder" onPress={() => navigation.navigate('AddReminder', { petId: pet.id, reminderId: item.id })} /><Pressable onPress={() => setConfirming(true)}><Text style={[healthStyles.link, { textAlign: 'center' }]}>Delete reminder</Text></Pressable><ConfirmModal visible={confirming} destructive loading={deleting} title="Delete reminder?" message="This action cannot be undone." confirmLabel="Delete" onCancel={() => setConfirming(false)} onConfirm={() => void remove()} /></Screen>;
@@ -52,7 +53,14 @@ export function ReminderFormScreen({ route, navigation }: FormProps) {
   const petIds = new Set(pets.map((item) => item.id));
   const existing = data?.reminders.find((item) =>
     item.id === route.params.reminderId && petIds.has(item.petId));
-  const [form, setForm] = useState({ petId: existing?.petId ?? (petIds.has(route.params.petId ?? '') ? route.params.petId : pets[0]?.id) ?? '', kind: existing?.kind ?? 'other' as ReminderKind, title: existing?.title ?? '', dueAt: existing?.dueAt.slice(0, 16) ?? '', repeat: existing?.repeat ?? 'none' as typeof repeats[number], notes: existing?.notes ?? '' });
+  const [form, setForm] = useState({
+    petId: existing?.petId ?? (petIds.has(route.params.petId ?? '') ? route.params.petId : pets[0]?.id) ?? '',
+    kind: existing?.kind ?? 'other' as ReminderKind,
+    title: existing?.title ?? '',
+    dueAt: existing?.dueAt ? formatLocalDateTime(new Date(existing.dueAt)) : '',
+    repeat: existing?.repeat ?? 'none' as typeof repeats[number],
+    notes: existing?.notes ?? '',
+  });
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -63,9 +71,36 @@ export function ReminderFormScreen({ route, navigation }: FormProps) {
     if (Object.values(errors).some(Boolean)) return;
     setSaving(true);
     const value: Reminder = { id: existing?.id ?? makeId('reminder'), petId: form.petId, kind: form.kind, title: form.title.trim(), dueAt: new Date(form.dueAt).toISOString(), repeat: form.repeat === 'none' ? undefined : form.repeat, completedAt: existing?.completedAt, notes: form.notes.trim() || undefined };
-    try { await saveReminder(value); setMessage('Reminder saved.'); setTimeout(() => navigation.replace('ReminderDetails', { reminderId: value.id }), 250); } catch { setMessage('Could not save the reminder.'); } finally { setSaving(false); }
+    try {
+      const saved = await saveReminder(value);
+      setMessage('Reminder saved.');
+      navigation.replace('ReminderDetails', { reminderId: saved.id });
+    } catch {
+      setMessage('Could not save the reminder.');
+    } finally {
+      setSaving(false);
+    }
   };
-  return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><Screen safeTop={false} contentStyle={healthStyles.content}><Text style={healthStyles.title}>{existing ? 'Edit' : 'Add'} Reminder</Text><PetSelector pets={pets} value={form.petId} onChange={(value) => set('petId', value)} />{submitted && errors.petId ? <Text style={healthStyles.error}>{errors.petId}</Text> : null}<Choice label="Reminder type" values={kinds} value={form.kind} onChange={(kind) => setForm((c) => ({ ...c, kind }))} /><LabeledInput label="Title" value={form.title} onChangeText={(v) => set('title', v)} error={submitted ? errors.title : undefined} /><LabeledInput label="Due date and time" placeholder="2026-08-15T10:00" value={form.dueAt} onChangeText={(v) => set('dueAt', v)} error={submitted ? errors.dueAt : undefined} /><Choice label="Repeat" values={repeats} value={form.repeat} onChange={(repeat) => setForm((c) => ({ ...c, repeat }))} /><LabeledInput label="Notes" value={form.notes} onChangeText={(v) => set('notes', v)} multiline />{message ? <Text accessibilityRole="alert" style={message.startsWith('Could') ? healthStyles.error : healthStyles.success}>{message}</Text> : null}<PrimaryButton title="Save Reminder" loading={saving} onPress={() => void save()} /></Screen></KeyboardAvoidingView>;
+  return (
+    <KeyboardScreen offset={72} contentContainerStyle={healthStyles.content}>
+        <Text style={healthStyles.title}>{existing ? 'Edit' : 'Add'} Reminder</Text>
+        <PetSelector pets={pets} value={form.petId} onChange={(value) => set('petId', value)} />
+        {submitted && errors.petId ? <Text style={healthStyles.error}>{errors.petId}</Text> : null}
+        <Choice label="Reminder type" values={kinds} value={form.kind} onChange={(kind) => setForm((c) => ({ ...c, kind }))} />
+        <LabeledInput label="Title" value={form.title} onChangeText={(v) => set('title', v)} error={submitted ? errors.title : undefined} />
+        <DateTimeField
+          label="Due date and time"
+          mode="datetime"
+          value={form.dueAt}
+          onChange={(v) => set('dueAt', v)}
+          error={submitted ? errors.dueAt : undefined}
+        />
+        <Choice label="Repeat" values={repeats} value={form.repeat} onChange={(repeat) => setForm((c) => ({ ...c, repeat }))} />
+        <LabeledInput label="Notes" value={form.notes} onChangeText={(v) => set('notes', v)} multiline />
+        {message ? <Text accessibilityRole="alert" style={message.startsWith('Could') ? healthStyles.error : healthStyles.success}>{message}</Text> : null}
+        <PrimaryButton title="Save Reminder" loading={saving} onPress={() => void save()} />
+    </KeyboardScreen>
+  );
 }
 
 function isOverdue(item: Reminder) {

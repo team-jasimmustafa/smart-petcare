@@ -18,6 +18,8 @@ const reminderSchema = new mongoose.Schema(
     repeat: { type: String, enum: ['daily', 'weekly', 'monthly', 'yearly'] },
     completedAt: Date,
     notes: String,
+    /** Set when a due-reminder push (and in-app event) has already been delivered. */
+    notifiedAt: Date,
   },
   { timestamps: true }
 );

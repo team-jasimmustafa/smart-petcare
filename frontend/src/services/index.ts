@@ -244,6 +244,27 @@ export const appDataRepository = createAppDataRepository();
 export const sessionRepository = createSessionRepository();
 export const backendHealthService = createBackendHealthService();
 
+/** True when the device can reach the network (API or a public probe). */
+export async function isInternetReachable(): Promise<boolean> {
+  const apiBase = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:5000').replace(/\/$/, '');
+  const probes = [`${apiBase}/api/health`, 'https://www.gstatic.com/generate_204'];
+
+  for (const url of probes) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    try {
+      const response = await fetch(url, { method: 'GET', signal: controller.signal });
+      if (response.ok || response.status === 204) return true;
+    } catch {
+      // Try the next probe.
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  return false;
+}
+
 export function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }

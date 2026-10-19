@@ -125,7 +125,12 @@ export function DietRequestScreen({ route, navigation }: RequestProps) {
   };
   const save = async () => {
     if (!result) return;
-    try { await saveDietPlan(result); navigation.replace('DietDetails', { planId: result.id }); } catch { setError('Could not save the plan. Please try again.'); }
+    try {
+      const saved = await saveDietPlan(result);
+      navigation.replace('DietDetails', { planId: saved.id });
+    } catch {
+      setError('Could not save the plan. Please try again.');
+    }
   };
   if (!pets.length) return <Screen scroll={false} safeTop={false}><StateView title="Add a pet first" actionLabel="Add Pet" onAction={() => navigation.navigate('AddPet')} /></Screen>;
   return (

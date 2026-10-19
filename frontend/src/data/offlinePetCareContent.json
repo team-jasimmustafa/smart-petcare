@@ -1,0 +1,232 @@
+{
+  "meta": {
+    "purpose": "Static, offline-accessible content for Smart PetCare app (Emergency First-Aid Guidance + Offline Pet Care Guidelines modules)",
+    "sources": [
+      "American Veterinary Medical Association (AVMA) — First Aid Tips for Pet Owners",
+      "American Animal Hospital Association (AAHA) — Pet First Aid",
+      "WSAVA 2024 Guidelines for the Vaccination of Dogs and Cats",
+      "UC Davis School of Veterinary Medicine — Vaccination Guidelines for Dogs and Cats"
+    ],
+    "disclaimer": "This content is general first-aid guidance only. It is not a substitute for professional veterinary diagnosis or treatment. Always contact a veterinarian or emergency vet clinic immediately after administering first aid.",
+    "lastVerified": "2026-08-17"
+  },
+
+  "firstAid": [
+    {
+      "id": "fa_bleeding_external",
+      "title": "External Bleeding",
+      "species": ["dog", "cat"],
+      "severity": "high",
+      "steps": [
+        "Apply direct, firm pressure over the wound using a clean cloth or towel.",
+        "Hold pressure continuously for at least 3 minutes before checking whether the bleeding has stopped.",
+        "If blood soaks through, add more layers of cloth on top — do NOT remove the original layer, as this can disturb clot formation.",
+        "Keep your pet calm, warm, and as still as possible.",
+        "Confine your pet in a small carrier or box for transport to reduce further injury; for large dogs, use a board or blanket as a stretcher."
+      ],
+      "whenToSeekVet": "Immediately, for any bleeding that is heavy, spurting, or does not slow after 3 minutes of firm pressure."
+    },
+    {
+      "id": "fa_bleeding_internal",
+      "title": "Suspected Internal Bleeding",
+      "species": ["dog", "cat"],
+      "severity": "critical",
+      "signs": [
+        "Bleeding from the nose, mouth, or rectum",
+        "Coughing up blood",
+        "Blood in urine",
+        "Pale gums",
+        "Collapse or a weak, rapid pulse"
+      ],
+      "steps": [
+        "Keep your pet warm and as quiet/still as possible.",
+        "Do not give food or water.",
+        "Transport to the nearest veterinary hospital immediately."
+      ],
+      "whenToSeekVet": "Immediately — this is a life-threatening emergency."
+    },
+    {
+      "id": "fa_choking",
+      "title": "Choking",
+      "species": ["dog", "cat"],
+      "severity": "critical",
+      "steps": [
+        "Look inside the mouth for a visible object; if you can see it and it is easily reachable, carefully try to remove it — avoid pushing it further down.",
+        "If the object isn't visible or reachable, and your pet is small, you can gently support the body and use gravity plus firm back blows between the shoulder blades.",
+        "If the pet collapses or turns blue-tinged around the lips/gums, this is a critical emergency — get to a vet immediately.",
+        "Do not spend more than a minute or two attempting removal yourself before heading to a vet."
+      ],
+      "whenToSeekVet": "Immediately if the object cannot be removed in seconds, or if breathing is obstructed."
+    },
+    {
+      "id": "fa_heatstroke",
+      "title": "Heatstroke",
+      "species": ["dog", "cat"],
+      "severity": "critical",
+      "signs": [
+        "Heavy panting",
+        "Drooling",
+        "Weakness or collapse",
+        "Bright red gums",
+        "Vomiting"
+      ],
+      "steps": [
+        "Move your pet out of direct sunlight/heat immediately, into shade or an air-conditioned area.",
+        "Wrap a cool (not ice-cold) wet towel around the neck and head, avoiding the eyes, nose, and mouth. Rewet and rewrap every few minutes.",
+        "If possible, run cool water over the body — especially the belly and between the hind legs — and gently massage the legs to help release trapped heat.",
+        "Never leave a pet in a parked car, even briefly, even on a mild day — this is the most common cause of heatstroke.",
+        "Offer small amounts of cool water once your pet is alert enough to drink safely."
+      ],
+      "whenToSeekVet": "Immediately, even if your pet appears to recover — heatstroke can cause delayed internal organ damage."
+    },
+    {
+      "id": "fa_poisoning",
+      "title": "Poisoning / Toxin Exposure",
+      "species": ["dog", "cat"],
+      "severity": "critical",
+      "commonHazards": [
+        "Chocolate, xylitol (sugar-free gum/sweets), grapes/raisins, onions/garlic",
+        "Household cleaning products, antifreeze, rodent poison",
+        "Certain houseplants and human medications"
+      ],
+      "steps": [
+        "Do NOT induce vomiting unless a veterinarian specifically instructs you to — some substances cause more damage coming back up.",
+        "If the toxin is on the skin or fur, check the product label for exposure instructions (many say to wash the affected area with water).",
+        "Try to identify what was ingested and how much — bring the packaging/label with you to the vet if possible.",
+        "Call a veterinarian, emergency vet clinic, or animal poison control hotline immediately for guidance specific to the substance."
+      ],
+      "whenToSeekVet": "Immediately — do not wait for symptoms to appear."
+    },
+    {
+      "id": "fa_seizures",
+      "title": "Seizures",
+      "species": ["dog", "cat"],
+      "severity": "high",
+      "steps": [
+        "Do not try to restrain your pet or put anything in its mouth.",
+        "Clear the area of furniture or objects that could cause injury.",
+        "Dim lights and reduce noise/stimulation.",
+        "Time the seizure if possible.",
+        "Once the seizure ends, keep your pet warm and calm, and speak softly."
+      ],
+      "whenToSeekVet": "Immediately if the seizure lasts longer than 2–3 minutes, if there are repeated seizures, or if this is a first-time seizure."
+    },
+    {
+      "id": "fa_fractures",
+      "title": "Suspected Fracture / Broken Bone",
+      "species": ["dog", "cat"],
+      "severity": "high",
+      "steps": [
+        "Limit your pet's movement as much as possible.",
+        "Do not attempt to set or straighten the limb.",
+        "For transport, use a flat surface, box, or carrier to keep the pet still; for large dogs, a board or blanket can act as a stretcher.",
+        "Muzzle your pet gently if needed (pain can cause even friendly pets to bite), but never muzzle if there is any breathing difficulty."
+      ],
+      "whenToSeekVet": "Immediately."
+    },
+    {
+      "id": "fa_burns",
+      "title": "Burns",
+      "species": ["dog", "cat"],
+      "severity": "high",
+      "steps": [
+        "Apply a muzzle if needed for safety (skip if breathing is affected).",
+        "Flush the burned area with cool (not ice-cold) running water.",
+        "Do not apply ointments, butter, or home remedies.",
+        "Cover loosely with a clean, dry cloth for transport."
+      ],
+      "whenToSeekVet": "Immediately for all but the most minor surface burns."
+    },
+    {
+      "id": "fa_shock",
+      "title": "Shock",
+      "species": ["dog", "cat"],
+      "severity": "critical",
+      "signs": [
+        "Pale or white gums",
+        "Rapid, weak pulse",
+        "Cold extremities",
+        "Weakness, collapse, or unresponsiveness"
+      ],
+      "steps": [
+        "Keep the pet warm using a blanket.",
+        "Keep the pet as still and calm as possible.",
+        "Elevate the hindquarters slightly if there is no suspected spinal or head injury.",
+        "Transport to a veterinary hospital immediately — shock is often secondary to another emergency (blood loss, trauma, severe illness)."
+      ],
+      "whenToSeekVet": "Immediately — this is life-threatening."
+    },
+    {
+      "id": "fa_not_breathing",
+      "title": "Not Breathing / No Heartbeat",
+      "species": ["dog", "cat"],
+      "severity": "critical",
+      "steps": [
+        "Check for a heartbeat by placing a hand on the left side of the chest behind the front leg.",
+        "If trained in pet CPR, begin chest compressions and rescue breaths immediately.",
+        "Have someone call an emergency vet clinic while first aid is performed, or call en route.",
+        "Continue efforts while transporting to the nearest veterinary hospital."
+      ],
+      "whenToSeekVet": "This IS the emergency — go directly to the nearest vet while performing first aid."
+    }
+  ],
+
+  "vaccinationSchedule": {
+    "source": "WSAVA 2024 Guidelines for the Vaccination of Dogs and Cats",
+    "generalPrinciple": "Core vaccines are recommended for every dog and cat regardless of lifestyle or location. Maternal antibodies interfere with early vaccines, so a series of doses is needed until the immune system can respond fully.",
+    "dogs": {
+      "coreDiseases": ["Canine distemper virus (CDV)", "Canine adenovirus (CAV)", "Canine parvovirus (CPV)", "Rabies"],
+      "puppySeries": "Start at 6–8 weeks of age; repeat every 2–4 weeks until 16 weeks of age or older.",
+      "booster1": "One booster at 6 months to 1 year after the puppy series.",
+      "adultRevaccination": "Core vaccines (excluding rabies, which follows local law) should not be given more often than every 3 years, since duration of immunity is long-lasting.",
+      "regionalNote": "In regions where leptospirosis is common (including much of South Asia), it is often treated as a core vaccine — annual boosters are typically needed since immunity is shorter-lived."
+    },
+    "cats": {
+      "coreDiseases": ["Feline panleukopenia virus (FPV)", "Feline herpesvirus-1 (FHV-1)", "Feline calicivirus (FCV)", "Rabies", "FeLV (core for kittens and at-risk cats)"],
+      "kittenSeries": "Start at 6–8 weeks of age; repeat every 3–4 weeks until at least 16 weeks of age.",
+      "booster1": "One booster at 6 months of age, then again no later than 1 year after the 16-week dose.",
+      "adultRevaccination": "Core vaccines should not be given more often than every 3 years in low-risk adult cats."
+    },
+    "rabiesNote": "Rabies vaccination timing and frequency is governed by local/national law, not just medical guidelines — display this as a reminder to check current Pakistan veterinary regulations, since rabies remains a significant public health risk in the region."
+  },
+
+  "dailyCareGuidelines": {
+    "nutritionBasics": [
+      "Feed age-appropriate food: puppy/kitten formulas support growth, adult formulas maintain weight, senior formulas support aging joints and organs.",
+      "Fresh water should be available at all times.",
+      "Avoid toxic human foods: chocolate, grapes/raisins, onions, garlic, xylitol (sugar-free gum/candy), alcohol, and cooked bones (which can splinter).",
+      "Feed on a consistent schedule (typically 2x/day for adult dogs and cats) rather than free-feeding, to help monitor appetite changes."
+    ],
+    "groomingHygiene": [
+      "Brush short-haired pets weekly and long-haired pets several times a week to prevent matting.",
+      "Bathe dogs every 4–6 weeks (or as needed); most cats self-groom and rarely need baths.",
+      "Trim nails every 3–4 weeks to prevent overgrowth and joint strain.",
+      "Check and clean ears weekly, especially for floppy-eared dog breeds prone to infections.",
+      "Brush teeth several times a week where possible to prevent dental disease, a very common issue in both cats and dogs."
+    ],
+    "generalWellnessSigns": {
+      "healthy": ["Bright, clear eyes", "Consistent appetite and water intake", "Normal energy and playfulness", "Regular, formed stool"],
+      "warningSignsToWatchFor": [
+        "Sudden lethargy or hiding",
+        "Loss of appetite for more than 24 hours",
+        "Vomiting or diarrhea lasting more than a day",
+        "Difficulty breathing",
+        "Limping or reluctance to move",
+        "Excessive scratching or hair loss"
+      ]
+    }
+  },
+
+  "petFirstAidKitChecklist": [
+    "Gauze pads and rolls",
+    "Adhesive tape (non-stick)",
+    "Digital thermometer (rectal, pet-specific)",
+    "Blunt-tipped scissors",
+    "Tweezers",
+    "Antiseptic wipes or solution (vet-approved, not human-strength)",
+    "Muzzle or strip of soft cloth (for injured pets that may bite from pain)",
+    "Clean towel/blanket",
+    "Pet carrier or box for transport",
+    "Local vet and 24-hour emergency vet clinic phone numbers, saved offline"
+  ]
+}

@@ -34,6 +34,8 @@ import {
   mapUser,
   mapVaccination,
 } from './mappers';
+import { mergeGuidance } from '../data/offlineGuides';
+import { rememberChatPeerName } from '../utils/chatPeerNameCache';
 
 type AuthPayload = { user: Record<string, unknown>; token: string | null; message?: string };
 
@@ -135,7 +137,8 @@ function isLocalPhoto(uri?: string | number): uri is string {
 }
 
 export const petsApi = {
-  list: async () => (await apiList<Record<string, unknown>>('/pets')).map(mapPet),
+  listRaw: async () => apiList<Record<string, unknown>>('/pets'),
+  list: async () => (await petsApi.listRaw()).map(mapPet),
   async save(pet: Pet): Promise<Pet> {
     const body = petBody(pet);
     const existing = pet.id && !pet.id.startsWith('pet-');
@@ -165,7 +168,16 @@ export const petsApi = {
 };
 
 export const vetsApi = {
-  list: async () => (await apiList<Record<string, unknown>>('/vets')).map(mapUser),
+  list: async () =>
+    (await apiList<Record<string, unknown>>('/vets')).map((raw) =>
+      mapUser({
+        ...raw,
+        role: raw.role ?? 'vet',
+        accountStatus: raw.accountStatus ?? 'active',
+        // Directory endpoint only returns approved active vets.
+        vetApprovalStatus: raw.vetApprovalStatus ?? 'approved',
+      }),
+    ),
 };
 
 export const remindersApi = {
@@ -265,7 +277,14 @@ export const symptomsApi = {
 };
 
 export const consultationsApi = {
-  list: async () => (await apiList<Record<string, unknown>>('/consultations')).map(mapConsultation),
+  listRaw: async () => apiList<Record<string, unknown>>('/consultations'),
+  list: async () => (await consultationsApi.listRaw()).map(mapConsultation),
+  async getRaw(id: string) {
+    return apiRequest<Record<string, unknown>>(`/consultations/${id}`);
+  },
+  async get(id: string) {
+    return mapConsultation(await consultationsApi.getRaw(id));
+  },
   async create(input: { petId: string; vetId: string; reason: string; scheduledAt?: string }) {
     return mapConsultation(
       await apiRequest('/consultations', {
@@ -350,6 +369,10 @@ export const notificationsApi = {
         },
       }),
     ),
+  registerPushToken: (token: string) =>
+    apiRequest('/notifications/push-token', { method: 'POST', body: { token } }),
+  unregisterPushToken: (token: string) =>
+    apiRequest('/notifications/push-token', { method: 'DELETE', body: { token } }),
   markRead: (id: string) => apiRequest(`/notifications/${id}/read`, { method: 'PATCH' }),
   markAllRead: () => apiRequest('/notifications/read-all'),
 };
@@ -390,13 +413,13 @@ export const adminApi = {
 /** Pull every collection the signed-in role can see into the AppData shape screens already use. */
 export async function bootstrapAppData(role: UserRole): Promise<AppData> {
   const [
-    pets,
+    petRows,
     reminders,
     vaccinations,
     dietPlans,
     tracking,
     symptomChecks,
-    consultations,
+    consultationRows,
     payments,
     alerts,
     notifications,
@@ -404,13 +427,13 @@ export async function bootstrapAppData(role: UserRole): Promise<AppData> {
     guidance,
     vets,
   ] = await Promise.all([
-    petsApi.list().catch(() => [] as Pet[]),
+    petsApi.listRaw().catch(() => [] as Record<string, unknown>[]),
     remindersApi.list().catch(() => [] as Reminder[]),
     vaccinationsApi.list().catch(() => [] as Vaccination[]),
     dietPlansApi.list().catch(() => [] as DietPlan[]),
     trackingApi.list().catch(() => [] as TrackingEntry[]),
     symptomsApi.list().catch(() => [] as SymptomCheck[]),
-    consultationsApi.list().catch(() => [] as Consultation[]),
+    consultationsApi.listRaw().catch(() => [] as Record<string, unknown>[]),
     paymentsApi.list().catch(() => [] as Payment[]),
     alertsApi.list().catch(() => [] as ReturnType<typeof mapAlert>[]),
     notificationsApi.list().catch(() => [] as AppData['notifications']),
@@ -419,11 +442,19 @@ export async function bootstrapAppData(role: UserRole): Promise<AppData> {
     vetsApi.list().catch(() => [] as User[]),
   ]);
 
+  const pets = petRows.map(mapPet);
+  const consultations = consultationRows.map(mapConsultation);
+  consultations.forEach((item) => {
+    if (item.ownerName) rememberChatPeerName(item.id, 'owner', item.ownerName);
+    if (item.vetName) rememberChatPeerName(item.id, 'vet', item.vetName);
+  });
+
   const messagesNested = await Promise.all(
     consultations.map((item) => consultationsApi.listMessages(item.id).catch(() => [] as ChatMessage[])),
   );
 
   let users: User[] = [...vets];
+  let mergedPets = [...pets];
   let systemSettings: SystemSettings = {
     adminNotifications: true,
     vetApplications: true,
@@ -442,7 +473,47 @@ export async function bootstrapAppData(role: UserRole): Promise<AppData> {
   const me = await authApi.me().catch(() => null);
   if (me && !users.some((user) => user.id === me.id)) users = [me, ...users];
 
-  // Ensure consultation counterparties appear in users for join lookups.
+  // Join owners/pets/vets embedded on consultation + pet rows so vet screens can resolve names.
+  const mergeUser = (candidate: User) => {
+    if (!candidate.id) return;
+    const index = users.findIndex((user) => user.id === candidate.id);
+    if (index >= 0) {
+      if (!users[index].name && candidate.name) users[index] = { ...users[index], ...candidate };
+    } else {
+      users.push(candidate);
+    }
+  };
+
+  petRows.forEach((row) => {
+    if (row.owner && typeof row.owner === 'object') {
+      mergeUser(mapUser({ ...(row.owner as Record<string, unknown>), role: 'owner' }));
+    }
+  });
+
+  consultationRows.forEach((row) => {
+    if (row.owner && typeof row.owner === 'object') {
+      mergeUser(mapUser({ ...(row.owner as Record<string, unknown>), role: 'owner' }));
+    }
+    if (row.vet && typeof row.vet === 'object') {
+      mergeUser(
+        mapUser({
+          ...(row.vet as Record<string, unknown>),
+          role: 'vet',
+          vetApprovalStatus: 'approved',
+          accountStatus: 'active',
+        }),
+      );
+    }
+    if (row.pet && typeof row.pet === 'object') {
+      const pet = mapPet(row.pet as Record<string, unknown>);
+      if (pet.id && !mergedPets.some((item) => item.id === pet.id)) mergedPets.push(pet);
+      const petOwner = (row.pet as Record<string, unknown>).owner;
+      if (petOwner && typeof petOwner === 'object') {
+        mergeUser(mapUser({ ...(petOwner as Record<string, unknown>), role: 'owner' }));
+      }
+    }
+  });
+
   consultations.forEach((item) => {
     if (!users.some((user) => user.id === item.vetId)) {
       const vet = vets.find((candidate) => candidate.id === item.vetId);
@@ -450,10 +521,23 @@ export async function bootstrapAppData(role: UserRole): Promise<AppData> {
     }
   });
 
+  messagesNested.flat().forEach((message) => {
+    if (message.senderId && message.senderName && !users.some((user) => user.id === message.senderId)) {
+      users.push({
+        id: message.senderId,
+        role: 'owner',
+        name: message.senderName,
+        email: '',
+        accountStatus: 'active',
+        createdAt: new Date().toISOString(),
+      });
+    }
+  });
+
   return {
     ...emptyAppData(systemSettings),
     users,
-    pets,
+    pets: mergedPets,
     reminders,
     vaccinations,
     dietPlans,
@@ -465,7 +549,7 @@ export async function bootstrapAppData(role: UserRole): Promise<AppData> {
     alerts,
     notifications,
     notificationPreferences: preferences ? [preferences] : [],
-    guidance,
+    guidance: mergeGuidance(guidance),
   };
 }
 

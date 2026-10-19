@@ -1,22 +1,15 @@
 import { useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  Image,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View, Image } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { NavigationProp } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   InputField,
+  KeyboardScreen,
   OutlineButton,
   PrimaryButton,
+  useToast,
 } from '../components';
 import { colors, typography } from '../theme';
 import type { AuthStackParamList, RootStackParamList } from '../navigation/types';
@@ -29,6 +22,7 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
 
 export function LoginScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
+  const toast = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
@@ -40,16 +34,20 @@ export function LoginScreen({ navigation }: Props) {
       password: nextPassword ? undefined : 'Enter your password.',
     };
     setErrors(nextErrors);
-    if (nextErrors.email || nextErrors.password) return;
+    if (nextErrors.email || nextErrors.password) {
+      toast.warning('Please fill in your email and password.');
+      return;
+    }
     try {
       const user = await login(nextEmail, nextPassword);
+      toast.success(`Welcome back, ${user.name.split(' ')[0]}!`, 'Signed in');
       const destination = user.role === 'owner' ? 'Owner' : user.role === 'vet' ? 'Vet' : 'Admin';
       navigation.getParent<NavigationProp<RootStackParamList>>()?.reset({
         index: 0,
         routes: [{ name: destination }],
       });
-    } catch {
-      // AuthContext exposes the user-facing error.
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not sign in. Check your details.');
     }
   };
 
@@ -63,94 +61,86 @@ export function LoginScreen({ navigation }: Props) {
   const onRegister = () => navigation.navigate('Register');
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: insets.top + 36, paddingBottom: insets.bottom + 24 },
+      ]}
     >
       <StatusBar style="dark" />
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          {
-            paddingTop: insets.top + 36,
-            paddingBottom: insets.bottom + 24,
-          },
-        ]}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={styles.heading}>Welcome Back!</Text>
-        <Image source={appLogo} style={styles.logo} resizeMode="contain" accessibilityLabel="SmartPetCare logo" />
+      <Text style={styles.heading}>Welcome Back!</Text>
+      <Image source={appLogo} style={styles.logo} resizeMode="contain" accessibilityLabel="SmartPetCare logo" />
 
-        <View style={styles.form}>
-          <InputField
-            leftIcon="person-outline"
-            placeholder="user@email.com"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            value={email}
-            onChangeText={(value) => {
-              setEmail(value);
-              setErrors((current) => ({ ...current, email: undefined }));
-            }}
-            error={errors.email}
-          />
-          <InputField
-            leftIcon="lock-closed-outline"
-            placeholder="••••••••"
-            isPassword
-            value={password}
-            onChangeText={(value) => {
-              setPassword(value);
-              setErrors((current) => ({ ...current, password: undefined }));
-            }}
-            error={errors.password}
-          />
+      <View style={styles.form}>
+        <InputField
+          leftIcon="person-outline"
+          placeholder="user@email.com"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+          value={email}
+          onChangeText={(value) => {
+            setEmail(value);
+            setErrors((current) => ({ ...current, email: undefined }));
+          }}
+          error={errors.email}
+        />
+        <InputField
+          leftIcon="lock-closed-outline"
+          placeholder="••••••••"
+          isPassword
+          value={password}
+          onChangeText={(value) => {
+            setPassword(value);
+            setErrors((current) => ({ ...current, password: undefined }));
+          }}
+          error={errors.password}
+        />
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => navigation.navigate('ForgotPassword')}
-            style={styles.forgotWrap}
-          >
-            <Text style={styles.forgot}>Forgot Password?</Text>
-          </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('ForgotPassword')}
+          style={styles.forgotWrap}
+        >
+          <Text style={styles.forgot}>Forgot Password?</Text>
+        </Pressable>
 
-          {error ? <Text style={styles.formError}>{error}</Text> : null}
-          <PrimaryButton title="Login" onPress={() => void onLogin()} loading={isLoading} />
+        {error ? <Text style={styles.formError}>{error}</Text> : null}
+        <PrimaryButton title="Login" onPress={() => void onLogin()} loading={isLoading} />
 
-          <View style={styles.demoBlock}>
-            <Text style={styles.demoLabel}>Quick demo access</Text>
-            <View style={styles.demoRow}>
-              {(['owner', 'vet', 'admin'] as const).map((role) => (
-                <Pressable
-                  key={role}
-                  disabled={isLoading}
-                  onPress={() => onDemoLogin(role)}
-                  style={({ pressed }) => [styles.demoChip, pressed && styles.demoPressed]}
-                >
-                  <Text style={styles.demoText}>{role[0].toUpperCase() + role.slice(1)}</Text>
-                </Pressable>
-              ))}
-            </View>
+        <View style={styles.demoBlock}>
+          <Text style={styles.demoLabel}>Quick demo access</Text>
+          <View style={styles.demoRow}>
+            {(['owner', 'vet', 'admin'] as const).map((role) => (
+              <Pressable
+                key={role}
+                disabled={isLoading}
+                onPress={() => onDemoLogin(role)}
+                style={({ pressed }) => [styles.demoChip, pressed && styles.demoPressed]}
+              >
+                <Text style={styles.demoText}>{role[0].toUpperCase() + role.slice(1)}</Text>
+              </Pressable>
+            ))}
           </View>
-
-          <View style={styles.dividerRow}>
-            <View style={styles.line} />
-            <Text style={styles.or}>OR</Text>
-            <View style={styles.line} />
-          </View>
-
-          <OutlineButton title="Register" onPress={onRegister} />
         </View>
 
-        <Text style={styles.footer}>
-          Don&apos;t have an account?{' '}
-          <Text style={styles.footerLink} onPress={onRegister}>
-            Sign Up
-          </Text>
+        <View style={styles.dividerRow}>
+          <View style={styles.line} />
+          <Text style={styles.or}>OR</Text>
+          <View style={styles.line} />
+        </View>
+
+        <OutlineButton title="Register" onPress={onRegister} />
+      </View>
+
+      <Text style={styles.footer}>
+        Don&apos;t have an account?{' '}
+        <Text style={styles.footerLink} onPress={onRegister}>
+          Sign Up
         </Text>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </Text>
+    </KeyboardScreen>
   );
 }
 

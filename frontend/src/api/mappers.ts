@@ -19,13 +19,28 @@ import type {
 
 function asId(value: unknown): string {
   if (value == null) return '';
-  if (typeof value === 'string') return value;
+  if (typeof value === 'string' || typeof value === 'number') return String(value);
   if (typeof value === 'object') {
     const record = value as { id?: unknown; _id?: unknown; toString?: () => string };
-    if (record.id != null) return String(record.id);
-    if (record._id != null) return String(record._id);
+    if (record.id != null && (typeof record.id === 'string' || typeof record.id === 'number')) {
+      return String(record.id);
+    }
+    if (record._id != null) {
+      if (typeof record._id === 'string' || typeof record._id === 'number') return String(record._id);
+      if (typeof record._id === 'object') {
+        const nested = record._id as { toString?: () => string };
+        if (typeof nested.toString === 'function') {
+          const text = nested.toString();
+          if (text && text !== '[object Object]') return text;
+        }
+      }
+    }
+    if (typeof record.toString === 'function') {
+      const text = record.toString();
+      if (text && text !== '[object Object]') return text;
+    }
   }
-  return String(value);
+  return '';
 }
 
 type BackendImage = { url?: string; publicId?: string } | null | undefined;
@@ -37,7 +52,7 @@ function mapImage(image: BackendImage): string | undefined {
 export function mapUser(raw: Record<string, unknown>): User {
   return {
     id: asId(raw.id ?? raw._id),
-    role: raw.role as User['role'],
+    role: (raw.role as User['role']) ?? 'owner',
     name: String(raw.name ?? ''),
     email: String(raw.email ?? ''),
     phone: raw.phone ? String(raw.phone) : undefined,
@@ -69,6 +84,11 @@ export function mapPet(raw: Record<string, unknown>): Pet {
     microchipId: raw.microchipId ? String(raw.microchipId) : undefined,
     notes: raw.notes ? String(raw.notes) : undefined,
   };
+}
+
+/** When APIs populate `owner`, pull a display name without requiring a users lookup. */
+export function nestedOwnerName(raw: Record<string, unknown>): string | undefined {
+  return nestedName(raw.owner);
 }
 
 export function mapReminder(raw: Record<string, unknown>): Reminder {
@@ -136,12 +156,39 @@ export function mapSymptomCheck(raw: Record<string, unknown>): SymptomCheck {
   };
 }
 
+function nestedName(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const name = String((value as { name?: unknown }).name ?? '').trim();
+  return name || undefined;
+}
+
+/** Mongo ObjectIds must never be treated as a person's display name. */
+function looksLikeObjectId(value: string): boolean {
+  return /^[a-f\d]{24}$/i.test(value.trim());
+}
+
+function coerceName(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      // Skip raw ids like "68a1…" that used to appear in the chat header.
+      if (!trimmed || looksLikeObjectId(trimmed)) continue;
+      return trimmed;
+    }
+    const nested = nestedName(value);
+    if (nested && !looksLikeObjectId(nested)) return nested;
+  }
+  return undefined;
+}
+
 export function mapConsultation(raw: Record<string, unknown>): Consultation {
   return {
     id: asId(raw.id ?? raw._id),
     ownerId: asId(raw.owner),
+    ownerName: coerceName(raw.ownerName, raw.owner),
     petId: asId(raw.pet),
     vetId: asId(raw.vet),
+    vetName: coerceName(raw.vetName, raw.vet),
     status: raw.status as Consultation['status'],
     reason: String(raw.reason ?? ''),
     scheduledAt: raw.scheduledAt ? String(raw.scheduledAt) : undefined,
@@ -158,6 +205,7 @@ export function mapMessage(raw: Record<string, unknown>): ChatMessage {
     id: asId(raw.id ?? raw._id),
     consultationId: asId(raw.consultation),
     senderId: asId(raw.sender),
+    senderName: nestedName(raw.sender),
     body: String(raw.body ?? ''),
     sentAt: String(raw.sentAt ?? raw.createdAt ?? new Date().toISOString()),
     readAt: raw.readAt ? String(raw.readAt) : undefined,

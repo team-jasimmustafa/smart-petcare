@@ -2,6 +2,7 @@ const PetAlert = require('../models/PetAlert');
 const Pet = require('../models/Pet');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
+const { notifyUser } = require('../services/notify');
 
 /** Owners only ever see their own alerts; admins may read anyone's. */
 async function findAlertForRequest(req) {
@@ -50,6 +51,15 @@ const createAlert = asyncHandler(async (req, res) => {
     title,
     message,
     severity,
+  });
+
+  void notifyUser({
+    userId: targetOwner,
+    kind: 'health',
+    title,
+    message,
+    pet,
+    createEvent: false,
   });
 
   res.status(201).json({ success: true, data: alert });

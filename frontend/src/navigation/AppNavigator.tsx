@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { NavigationContainer, type Theme } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  type NavigationContainerRef,
+  type Theme,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
+import { PushNotificationBridge } from '../components/PushNotificationBridge';
 import { SplashScreen } from '../screens/SplashScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { LoginScreen } from '../screens/LoginScreen';
@@ -86,24 +91,26 @@ import {
   PatientHealthRecordsScreen,
   PatientsScreen,
   VetChatScreen,
+  VetClientChatScreen,
   VetDashboardScreen,
   VetNotificationsScreen,
   VetProfileScreen as VetAccountScreen,
 } from '../screens/vet';
 import {
-  LogoutConfirmationScreen,
-  LogoutSuccessScreen,
   SessionExpiredScreen,
 } from '../screens/SessionScreens';
 import { useAuth } from '../contexts';
+import { LogoutProvider, OfflineConnectionToast } from '../components';
 import { colors, typography } from '../theme';
 import type {
   AdminStackParamList,
+  AdminTabParamList,
   AuthStackParamList,
   OwnerStackParamList,
   OwnerTabParamList,
   RootStackParamList,
   VetStackParamList,
+  VetTabParamList,
 } from './types';
 
 const RootStack = createNativeStackNavigator<RootStackParamList>();
@@ -111,7 +118,9 @@ const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const OwnerStack = createNativeStackNavigator<OwnerStackParamList>();
 const OwnerTabs = createBottomTabNavigator<OwnerTabParamList>();
 const VetStack = createNativeStackNavigator<VetStackParamList>();
+const VetTabs = createBottomTabNavigator<VetTabParamList>();
 const AdminStack = createNativeStackNavigator<AdminStackParamList>();
+const AdminTabs = createBottomTabNavigator<AdminTabParamList>();
 
 const navigationTheme: Theme = {
   dark: false,
@@ -133,6 +142,7 @@ const navigationTheme: Theme = {
 
 export function AppNavigator() {
   const { user, isLoading } = useAuth();
+  const navigationRef = useRef<NavigationContainerRef<RootStackParamList>>(null);
   const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(null);
   const [splashFinished, setSplashFinished] = useState(false);
   const [sessionRestored, setSessionRestored] = useState(false);
@@ -164,23 +174,25 @@ export function AppNavigator() {
           : 'Auth';
 
   return (
-    <NavigationContainer theme={navigationTheme}>
-      <RootStack.Navigator
-        initialRouteName={initialRoute}
-        screenOptions={{
-          headerShown: false,
-          animation: 'fade',
-        }}
-      >
-        <RootStack.Screen name="Onboarding" component={OnboardingScreen} />
-        <RootStack.Screen name="Auth" component={AuthNavigator} />
-        <RootStack.Screen name="Owner" component={OwnerNavigator} />
-        <RootStack.Screen name="Vet" component={VetNavigator} />
-        <RootStack.Screen name="Admin" component={AdminNavigator} />
-        <RootStack.Screen name="SessionExpired" component={SessionExpiredScreen} />
-        <RootStack.Screen name="LogoutConfirmation" component={LogoutConfirmationScreen} options={{ animation: 'slide_from_bottom' }} />
-        <RootStack.Screen name="LogoutSuccess" component={LogoutSuccessScreen} />
-      </RootStack.Navigator>
+    <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+      <LogoutProvider navigationRef={navigationRef}>
+        <OfflineConnectionToast />
+        <PushNotificationBridge navigationRef={navigationRef} />
+        <RootStack.Navigator
+          initialRouteName={initialRoute}
+          screenOptions={{
+            headerShown: false,
+            animation: 'fade',
+          }}
+        >
+          <RootStack.Screen name="Onboarding" component={OnboardingScreen} />
+          <RootStack.Screen name="Auth" component={AuthNavigator} />
+          <RootStack.Screen name="Owner" component={OwnerNavigator} />
+          <RootStack.Screen name="Vet" component={VetNavigator} />
+          <RootStack.Screen name="Admin" component={AdminNavigator} />
+          <RootStack.Screen name="SessionExpired" component={SessionExpiredScreen} />
+        </RootStack.Navigator>
+      </LogoutProvider>
     </NavigationContainer>
   );
 }
@@ -209,6 +221,7 @@ function OwnerTabNavigator() {
     <OwnerTabs.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
         tabBarLabelStyle: { ...typography.caption, fontFamily: 'Poppins_500Medium' },
@@ -259,7 +272,15 @@ function OwnerNavigator() {
       <OwnerStack.Screen name="BookConsultation" component={BookConsultationScreen} options={{ title: 'Book Consultation' }} />
       <OwnerStack.Screen name="BookingConfirmation" component={BookingConfirmationScreen} options={{ title: 'Booking Confirmation' }} />
       <OwnerStack.Screen name="ConsultationDetails" component={ConsultationDetailsScreen} options={{ title: 'Consultation Details' }} />
-      <OwnerStack.Screen name="Chat" component={ChatScreen} options={{ title: 'Consultation Chat' }} />
+      <OwnerStack.Screen
+        name="Chat"
+        component={ChatScreen}
+        options={({ route }) => {
+          const title = route.params.peerName?.trim() || '';
+          const isId = /^[a-f\d]{24}$/i.test(title);
+          return { title: title && !isId ? title : 'Chat' };
+        }}
+      />
       <OwnerStack.Screen name="Payments" component={PaymentsScreen} />
       <OwnerStack.Screen name="Checkout" component={CheckoutScreen} />
       <OwnerStack.Screen name="PaymentDetails" component={PaymentDetailsScreen} options={{ title: 'Payment Details' }} />
@@ -285,29 +306,91 @@ function OwnerNavigator() {
   );
 }
 
+const vetTabIcons: Record<keyof VetTabParamList, { active: keyof typeof Ionicons.glyphMap; inactive: keyof typeof Ionicons.glyphMap }> = {
+  Home: { active: 'home', inactive: 'home-outline' },
+  ClientChat: { active: 'chatbubbles', inactive: 'chatbubbles-outline' },
+  Profile: { active: 'person', inactive: 'person-outline' },
+};
+
+function VetTabNavigator() {
+  return (
+    <VetTabs.Navigator
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        tabBarHideOnKeyboard: true,
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.textMuted,
+        tabBarLabelStyle: { ...typography.caption, fontFamily: 'Poppins_500Medium' },
+        tabBarStyle: { height: 64, paddingTop: 6, paddingBottom: 7, borderTopColor: colors.border },
+        tabBarIcon: ({ color, size, focused }) => (
+          <Ionicons name={focused ? vetTabIcons[route.name].active : vetTabIcons[route.name].inactive} size={size} color={color} />
+        ),
+      })}
+    >
+      <VetTabs.Screen name="Home" component={VetDashboardScreen} />
+      <VetTabs.Screen name="ClientChat" component={VetClientChatScreen} options={{ title: 'Client Chat' }} />
+      <VetTabs.Screen name="Profile" component={VetAccountScreen} />
+    </VetTabs.Navigator>
+  );
+}
+
 function VetNavigator() {
   return (
     <VetStack.Navigator screenOptions={stackOptions}>
-      <VetStack.Screen name="VetDashboard" component={VetDashboardScreen} options={{ headerShown: false }} />
+      <VetStack.Screen name="VetTabs" component={VetTabNavigator} options={{ headerShown: false }} />
       <VetStack.Screen name="Appointments" component={AppointmentsScreen} />
       <VetStack.Screen name="AppointmentDetails" component={AppointmentDetailsScreen} options={{ title: 'Appointment Details' }} />
       <VetStack.Screen name="Patients" component={PatientsScreen} />
       <VetStack.Screen name="PatientDetails" component={PatientDetailsScreen} options={{ title: 'Patient Details' }} />
       <VetStack.Screen name="PatientHealthRecords" component={PatientHealthRecordsScreen} options={{ title: 'Health Records' }} />
-      <VetStack.Screen name="VetChat" component={VetChatScreen} options={{ title: 'Consultation Chat' }} />
+      <VetStack.Screen
+        name="VetChat"
+        component={VetChatScreen}
+        options={({ route }) => {
+          const title = route.params.peerName?.trim() || '';
+          const isId = /^[a-f\d]{24}$/i.test(title);
+          return { title: title && !isId ? title : 'Chat' };
+        }}
+      />
       <VetStack.Screen name="ConsultationReport" component={ConsultationReportScreen} options={{ title: 'Consultation Report' }} />
-      <VetStack.Screen name="VetProfile" component={VetAccountScreen} options={{ title: 'Profile & Settings' }} />
       <VetStack.Screen name="EditVetProfile" component={EditVetProfileScreen} options={{ title: 'Edit Profile' }} />
       <VetStack.Screen name="VetNotifications" component={VetNotificationsScreen} options={{ title: 'Notifications' }} />
     </VetStack.Navigator>
   );
 }
 
+const adminTabIcons: Record<keyof AdminTabParamList, { active: keyof typeof Ionicons.glyphMap; inactive: keyof typeof Ionicons.glyphMap }> = {
+  Home: { active: 'home', inactive: 'home-outline' },
+  Users: { active: 'people', inactive: 'people-outline' },
+  Settings: { active: 'settings', inactive: 'settings-outline' },
+};
+
+function AdminTabNavigator() {
+  return (
+    <AdminTabs.Navigator
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        tabBarHideOnKeyboard: true,
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.textMuted,
+        tabBarLabelStyle: { ...typography.caption, fontFamily: 'Poppins_500Medium' },
+        tabBarStyle: { height: 64, paddingTop: 6, paddingBottom: 7, borderTopColor: colors.border },
+        tabBarIcon: ({ color, size, focused }) => (
+          <Ionicons name={focused ? adminTabIcons[route.name].active : adminTabIcons[route.name].inactive} size={size} color={color} />
+        ),
+      })}
+    >
+      <AdminTabs.Screen name="Home" component={AdminDashboardScreen} />
+      <AdminTabs.Screen name="Users" component={UserManagementScreen} />
+      <AdminTabs.Screen name="Settings" component={SystemSettingsScreen} />
+    </AdminTabs.Navigator>
+  );
+}
+
 function AdminNavigator() {
   return (
     <AdminStack.Navigator screenOptions={stackOptions}>
-      <AdminStack.Screen name="AdminDashboard" component={AdminDashboardScreen} options={{ headerShown: false }} />
-      <AdminStack.Screen name="UserManagement" component={UserManagementScreen} options={{ title: 'User Management' }} />
+      <AdminStack.Screen name="AdminTabs" component={AdminTabNavigator} options={{ headerShown: false }} />
       <AdminStack.Screen name="UserDetails" component={UserDetailsScreen} options={{ title: 'User Details' }} />
       <AdminStack.Screen name="VetApprovals" component={VetApprovalsScreen} options={{ title: 'Vet Approvals' }} />
       <AdminStack.Screen name="VetApprovalDetails" component={VetApprovalDetailsScreen} options={{ title: 'Vet Application' }} />
@@ -317,7 +400,6 @@ function AdminNavigator() {
       <AdminStack.Screen name="GuidanceEditor" component={GuidanceEditorScreen} options={{ title: 'Guidance Editor' }} />
       <AdminStack.Screen name="Reports" component={ReportsScreen} />
       <AdminStack.Screen name="ReportDetails" component={ReportDetailsScreen} options={{ title: 'Report Details' }} />
-      <AdminStack.Screen name="SystemSettings" component={SystemSettingsScreen} options={{ title: 'System Settings' }} />
       <AdminStack.Screen name="AdminProfile" component={AdminProfileScreen} options={{ title: 'Admin Profile' }} />
     </AdminStack.Navigator>
   );

@@ -384,7 +384,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
   },
   stateButtonText: { ...typography.button, color: colors.white },
-  field: { gap: spacing.sm },
+  field: { gap: spacing.sm, marginBottom: spacing.sm },
   fieldLabel: { ...typography.bodySmall, fontFamily: 'Poppins_500Medium', color: colors.text },
   required: { color: colors.error },
   fieldHelp: { ...typography.caption, color: colors.textMuted },

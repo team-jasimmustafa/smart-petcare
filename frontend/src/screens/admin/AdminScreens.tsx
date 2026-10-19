@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  Alert,
   Pressable,
   StyleSheet,
   Switch,
@@ -10,7 +9,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { NavigationProp } from '@react-navigation/native';
+import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   Badge,
@@ -24,9 +24,11 @@ import {
   Screen,
   SegmentedControl,
   StateView,
+  useLogout,
+  useToast,
 } from '../../components';
 import { useAuth, useData } from '../../contexts';
-import type { AdminStackParamList, RootStackParamList } from '../../navigation/types';
+import type { AdminStackParamList, AdminTabParamList } from '../../navigation/types';
 import { colors, radii, spacing, typography } from '../../theme';
 import type {
   AccountStatus,
@@ -40,12 +42,15 @@ import type {
 import { makeId } from '../../services';
 
 type Props<T extends keyof AdminStackParamList> = NativeStackScreenProps<AdminStackParamList, T>;
+type TabProps<T extends keyof AdminTabParamList> = CompositeScreenProps<
+  BottomTabScreenProps<AdminTabParamList, T>,
+  NativeStackScreenProps<AdminStackParamList>
+>;
 type IconName = keyof typeof Ionicons.glyphMap;
 
-export function AdminDashboardScreen({ navigation }: Props<'AdminDashboard'>) {
+export function AdminDashboardScreen({ navigation }: TabProps<'Home'>) {
   const { user } = useAuth();
   const { data, isLoading, error, reload } = useData();
-  const root = navigation.getParent<NavigationProp<RootStackParamList>>();
   if (isLoading && !data) return <StateView loading title="Loading dashboard" />;
   if (error && !data) return <StateView title="Could not load dashboard" message={error} actionLabel="Try again" onAction={reload} />;
   if (!data) return null;
@@ -77,31 +82,34 @@ export function AdminDashboardScreen({ navigation }: Props<'AdminDashboard'>) {
       <View style={styles.kpiGrid}>{stats.map((item) => <Kpi key={item.label} {...item} />)}</View>
       <Text style={styles.sectionTitle}>Quick actions</Text>
       <View style={styles.tileGrid}>
-        <FeatureTile title="Users" subtitle="Accounts & roles" icon="people-outline" onPress={() => navigation.navigate('UserManagement', {})} />
+        <FeatureTile title="Users" subtitle="Accounts & roles" icon="people-outline" onPress={() => navigation.navigate('Users')} />
         <FeatureTile title="Vet approvals" subtitle={`${data.users.filter((item) => item.vetApprovalStatus === 'pending').length} pending`} icon="shield-checkmark-outline" color={colors.success} onPress={() => navigation.navigate('VetApprovals')} />
         <FeatureTile title="Payments" subtitle="Transactions & refunds" icon="card-outline" color={colors.warning} onPress={() => navigation.navigate('PaymentManagement')} />
         <FeatureTile title="Care content" subtitle="Manage guidance" icon="book-outline" color={colors.info} onPress={() => navigation.navigate('ContentManagement')} />
         <FeatureTile title="Reports" subtitle="Platform summaries" icon="document-text-outline" onPress={() => navigation.navigate('Reports')} />
-        <FeatureTile title="Settings" subtitle="System preferences" icon="settings-outline" color={colors.textSecondary} onPress={() => navigation.navigate('SystemSettings')} />
+        <FeatureTile title="Settings" subtitle="System preferences" icon="settings-outline" color={colors.textSecondary} onPress={() => navigation.navigate('Settings')} />
       </View>
       <SectionCard title="Recent activity">
         {recent.length ? recent.map((item) => <ListRow key={item.id} icon={item.icon} title={item.title} subtitle={formatDate(item.date)} />) : <EmptyInline text="No recent activity." />}
       </SectionCard>
-      <PrimaryButton title="Log Out" onPress={() => root?.navigate('LogoutConfirmation')} />
     </Screen>
   );
 }
 
-export function UserManagementScreen({ navigation, route }: Props<'UserManagement'>) {
+export function UserManagementScreen({ navigation }: TabProps<'Users'>) {
   const { data, isLoading, error, reload } = useData();
   const [query, setQuery] = useState('');
-  const [role, setRole] = useState<'all' | UserRole>(route.params?.role ?? 'all');
+  const [role, setRole] = useState<'all' | UserRole>('all');
   const users = useMemo(() => (data?.users ?? []).filter((item) =>
     (role === 'all' || item.role === role) &&
     `${item.name} ${item.email} ${item.phone ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())
   ), [data?.users, query, role]);
   return (
-    <Screen contentStyle={styles.page} safeTop={false}>
+    <Screen contentStyle={styles.page}>
+      <View>
+        <Text style={styles.title}>Users</Text>
+        <Text style={styles.muted}>Search and manage platform accounts.</Text>
+      </View>
       <InputField value={query} onChangeText={setQuery} placeholder="Search name, email or phone" leftIcon="search-outline" accessibilityLabel="Search users" />
       <SegmentedControl options={roleOptions} value={role} onChange={setRole} />
       {isLoading && !data ? <StateView loading title="Loading users" /> :
@@ -119,6 +127,7 @@ export function UserManagementScreen({ navigation, route }: Props<'UserManagemen
 export function UserDetailsScreen({ route }: Props<'UserDetails'>) {
   const { user: currentAdmin } = useAuth();
   const { data, saveUser } = useData();
+  const toast = useToast();
   const selected = data?.users.find((item) => item.id === route.params.userId);
   const [confirm, setConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -133,8 +142,8 @@ export function UserDetailsScreen({ route }: Props<'UserDetails'>) {
     try {
       await saveUser({ ...selected, accountStatus: status === 'active' ? 'suspended' : 'active' });
       setConfirm(false);
-      Alert.alert('Account updated', `${selected.name} is now ${status === 'active' ? 'suspended' : 'active'}.`);
-    } catch { Alert.alert('Update failed', 'Please try again.'); } finally { setSaving(false); }
+      toast.success(`${selected.name} is now ${status === 'active' ? 'suspended' : 'active'}.`, 'Account updated');
+    } catch { toast.error('Please try again.'); } finally { setSaving(false); }
   };
   return (
     <Screen contentStyle={styles.page} safeTop={false}>
@@ -190,6 +199,7 @@ export function VetApprovalsScreen({ navigation }: Props<'VetApprovals'>) {
 
 export function VetApprovalDetailsScreen({ route, navigation }: Props<'VetApprovalDetails'>) {
   const { data, saveUser } = useData();
+  const toast = useToast();
   const vet = data?.users.find((item) => item.id === route.params.vetId && item.role === 'vet');
   const [action, setAction] = useState<VetApprovalStatus | null>(null);
   const [saving, setSaving] = useState(false);
@@ -200,8 +210,9 @@ export function VetApprovalDetailsScreen({ route, navigation }: Props<'VetApprov
     try {
       await saveUser({ ...vet, vetApprovalStatus: action });
       setAction(null);
-      Alert.alert('Application updated', `${vet.name} was ${action}.`, [{ text: 'Done', onPress: navigation.goBack }]);
-    } catch { Alert.alert('Update failed', 'Please try again.'); } finally { setSaving(false); }
+      toast.success(`${vet.name} was ${action}.`, 'Application updated');
+      navigation.goBack();
+    } catch { toast.error('Please try again.'); } finally { setSaving(false); }
   };
   return (
     <Screen contentStyle={styles.page} safeTop={false}>
@@ -257,6 +268,7 @@ export function PaymentManagementScreen({ navigation }: Props<'PaymentManagement
 
 export function AdminPaymentDetailsScreen({ route }: Props<'AdminPaymentDetails'>) {
   const { data, savePayment } = useData();
+  const toast = useToast();
   const payment = data?.payments.find((item) => item.id === route.params.paymentId);
   const [action, setAction] = useState<PaymentStatus | null>(null);
   const [saving, setSaving] = useState(false);
@@ -269,8 +281,8 @@ export function AdminPaymentDetailsScreen({ route }: Props<'AdminPaymentDetails'
     try {
       await savePayment({ ...payment, status: action });
       setAction(null);
-      Alert.alert('Payment updated', `Status changed to ${action}.`);
-    } catch { Alert.alert('Update failed', 'No changes were saved.'); } finally { setSaving(false); }
+      toast.success(`Status changed to ${action}.`, 'Payment updated');
+    } catch { toast.error('No changes were saved.'); } finally { setSaving(false); }
   };
   return (
     <Screen contentStyle={styles.page} safeTop={false}>
@@ -324,6 +336,7 @@ export function ContentManagementScreen({ navigation }: Props<'ContentManagement
 
 export function GuidanceEditorScreen({ route, navigation }: Props<'GuidanceEditor'>) {
   const { data, saveGuidance } = useData();
+  const toast = useToast();
   const existing = data?.guidance.find((item) => item.id === route.params?.articleId);
   const [title, setTitle] = useState(existing?.title ?? '');
   const [summary, setSummary] = useState(existing?.summary ?? '');
@@ -339,8 +352,9 @@ export function GuidanceEditorScreen({ route, navigation }: Props<'GuidanceEdito
     setSaving(true);
     try {
       await saveGuidance({ id: existing?.id ?? makeId('guide'), title: title.trim(), summary: summary.trim(), body: body.trim(), category, emergency, species: existing?.species });
-      Alert.alert('Guidance saved', 'The article is now available in care guidance.', [{ text: 'Done', onPress: navigation.goBack }]);
-    } catch { Alert.alert('Save failed', 'Please try again.'); } finally { setSaving(false); }
+      toast.success('The article is now available in care guidance.', 'Guidance saved');
+      navigation.goBack();
+    } catch { toast.error('Please try again.'); } finally { setSaving(false); }
   };
   return (
     <Screen contentStyle={styles.page} safeTop={false}>
@@ -393,8 +407,10 @@ export function ReportDetailsScreen({ route }: Props<'ReportDetails'>) {
     <Text style={styles.notice}>This basic report intentionally avoids external analytics and charting dependencies.</Text></Screen>;
 }
 
-export function SystemSettingsScreen({ navigation }: Props<'SystemSettings'>) {
+export function SystemSettingsScreen({ navigation }: TabProps<'Settings'>) {
   const { data, saveSystemSettings } = useData();
+  const { requestLogout } = useLogout();
+  const toast = useToast();
   const [notifications, setNotifications] = useState(data?.systemSettings.adminNotifications ?? true);
   const [applications, setApplications] = useState(data?.systemSettings.vetApplications ?? true);
   const [maintenance, setMaintenance] = useState(data?.systemSettings.maintenanceMode ?? false);
@@ -407,27 +423,43 @@ export function SystemSettingsScreen({ navigation }: Props<'SystemSettings'>) {
         vetApplications: applications,
         maintenanceMode: maintenance,
       });
-      Alert.alert('Settings saved', 'System settings were stored on this device.');
+      toast.success('System settings were updated.', 'Settings saved');
     } finally {
       setSaving(false);
     }
   };
-  return <Screen contentStyle={styles.page} safeTop={false}>
-    <Text style={styles.muted}>Demo controls are persisted in local app data on this device.</Text>
-    <SectionCard title="Platform controls">
-      <SettingRow title="Admin notifications" subtitle="Receive operational updates" value={notifications} onChange={setNotifications} />
-      <SettingRow title="Vet applications" subtitle="Allow new vet applications" value={applications} onChange={setApplications} />
-      <SettingRow title="Maintenance mode" subtitle="Display a demo maintenance state" value={maintenance} onChange={setMaintenance} />
-    </SectionCard>
-    <PrimaryButton title="Save Settings" loading={saving} onPress={() => void save()} />
-    <Card onPress={() => navigation.navigate('AdminProfile')}><ListRow icon="person-circle-outline" title="Administrator profile" subtitle="Edit your name, email and phone" /></Card>
-    <SectionCard title="System information"><InfoRow label="Environment" value="Demo" /><InfoRow label="Data storage" value="On-device" /><InfoRow label="Application" value="SmartPetCare" /></SectionCard>
-  </Screen>;
+  return (
+    <Screen contentStyle={styles.page}>
+      <View>
+        <Text style={styles.title}>Settings</Text>
+        <Text style={styles.muted}>Platform controls and your administrator account.</Text>
+      </View>
+      <SectionCard title="Platform controls">
+        <SettingRow title="Admin notifications" subtitle="Receive operational updates" value={notifications} onChange={setNotifications} />
+        <SettingRow title="Vet applications" subtitle="Allow new vet applications" value={applications} onChange={setApplications} />
+        <SettingRow title="Maintenance mode" subtitle="Display a demo maintenance state" value={maintenance} onChange={setMaintenance} />
+      </SectionCard>
+      <PrimaryButton title="Save Settings" loading={saving} onPress={() => void save()} />
+      <Card onPress={() => navigation.navigate('AdminProfile')}>
+        <ListRow icon="person-circle-outline" title="Administrator profile" subtitle="Edit your name, email and phone" />
+      </Card>
+      <SectionCard title="System information">
+        <InfoRow label="Environment" value="Demo" />
+        <InfoRow label="Data storage" value="On-device" />
+        <InfoRow label="Application" value="SmartPetCare" />
+      </SectionCard>
+      <Pressable accessibilityRole="button" onPress={requestLogout} style={styles.logoutButton}>
+        <Ionicons name="log-out-outline" size={20} color={colors.error} />
+        <Text style={styles.logoutText}>Log Out</Text>
+      </Pressable>
+    </Screen>
+  );
 }
 
-export function AdminProfileScreen({ navigation }: Props<'AdminProfile'>) {
-  const { user, logout, updateProfile } = useAuth();
-  const root = navigation.getParent<NavigationProp<RootStackParamList>>();
+export function AdminProfileScreen(_props: Props<'AdminProfile'>) {
+  const { user, updateProfile } = useAuth();
+  const { requestLogout } = useLogout();
+  const toast = useToast();
   const [name, setName] = useState(user?.name ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [saving, setSaving] = useState(false);
@@ -438,14 +470,13 @@ export function AdminProfileScreen({ navigation }: Props<'AdminProfile'>) {
     setSaving(true);
     try {
       await updateProfile({ name: name.trim(), phone: phone.trim() || undefined });
-      Alert.alert('Profile saved', 'Your administrator details were updated.');
+      toast.success('Your administrator details were updated.', 'Profile saved');
     } catch {
-      Alert.alert('Save failed', 'Please try again.');
+      toast.error('Please try again.');
     } finally {
       setSaving(false);
     }
   };
-  const signOut = async () => { await logout(); root?.reset({ index: 0, routes: [{ name: 'Auth' }] }); };
   return <Screen contentStyle={styles.page} safeTop={false}>
     <Card style={styles.identityCard}>
       <ProfilePhoto name={name} uri={user?.avatar} size="xl" editable />
@@ -455,7 +486,7 @@ export function AdminProfileScreen({ navigation }: Props<'AdminProfile'>) {
     <InputField label="Email" value={user?.email ?? ''} editable={false} hint="Email cannot be changed from the app." />
     <InputField label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
     <PrimaryButton title="Save Profile" loading={saving} onPress={save} />
-    <Pressable accessibilityRole="button" onPress={signOut} style={styles.logoutButton}><Ionicons name="log-out-outline" size={20} color={colors.error} /><Text style={styles.logoutText}>Log Out</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={requestLogout} style={styles.logoutButton}><Ionicons name="log-out-outline" size={20} color={colors.error} /><Text style={styles.logoutText}>Log Out</Text></Pressable>
   </Screen>;
 }
 

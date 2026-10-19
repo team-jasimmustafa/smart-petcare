@@ -11,6 +11,9 @@ router
   .get(controller.getPreferences)
   .patch(controller.updatePreferences);
 
+router.post('/push-token', controller.registerPushToken);
+router.delete('/push-token', controller.unregisterPushToken);
+
 router.get('/unread-count', controller.getUnreadCount);
 router.post('/read-all', controller.markAllNotificationsRead);
 

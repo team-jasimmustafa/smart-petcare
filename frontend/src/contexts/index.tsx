@@ -47,6 +47,7 @@ import {
 } from '../api';
 import { emptyAppData } from '../api/mappers';
 import { backendHealthService, type BackendHealth } from '../services';
+import { ToastProvider } from '../components/Toast';
 
 type AsyncState = {
   isLoading: boolean;
@@ -100,13 +101,14 @@ type AuthContextValue = AsyncState & {
   user: User | null;
   login: (identifier: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
-  register: (input: RegistrationInput) => Promise<User>;
+  register: (input: RegistrationInput) => Promise<{ user: User; awaitingApproval: boolean }>;
   requestPasswordReset: (identifier: string) => Promise<{ message: string; code?: string }>;
   verifyResetCode: (identifier: string, code: string) => Promise<void>;
   resetPassword: (identifier: string, code: string, password: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateProfile: (patch: Partial<User>) => Promise<User>;
   uploadAvatar: (uri: string) => Promise<User>;
+  clearError: () => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -173,9 +175,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
       run(async () => {
         const result = await authApi.register(input);
         if (result.awaitingApproval) {
-          throw new Error('Account created. A veterinarian must be approved by an admin before signing in.');
+          return { user: result.user, awaitingApproval: true as const };
         }
-        return establish(result.user);
+        return { user: establish(result.user), awaitingApproval: false as const };
       }),
     [establish, run],
   );
@@ -183,6 +185,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const logout = useCallback(
     () =>
       run(async () => {
+        const { unregisterPushNotifications } = await import('../services/pushNotifications');
+        await unregisterPushNotifications();
         await authApi.logout();
         setUser(null);
         setSession(null);
@@ -246,6 +250,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       changePassword,
       updateProfile,
       uploadAvatar,
+      clearError: () => setState((current) => ({ ...current, error: null })),
     }),
     [
       changePassword,
@@ -272,12 +277,12 @@ type DataContextValue = AsyncState & {
   saveUser: (value: User) => Promise<void>;
   savePet: (value: Pet) => Promise<void>;
   removePet: (id: string) => Promise<void>;
-  saveReminder: (value: Reminder) => Promise<void>;
+  saveReminder: (value: Reminder) => Promise<Reminder>;
   removeReminder: (id: string) => Promise<void>;
-  saveVaccination: (value: Vaccination) => Promise<void>;
-  saveDietPlan: (value: DietPlan) => Promise<void>;
+  saveVaccination: (value: Vaccination) => Promise<Vaccination>;
+  saveDietPlan: (value: DietPlan) => Promise<DietPlan>;
   saveSymptomCheck: (value: SymptomCheck) => Promise<void>;
-  saveConsultation: (value: Consultation) => Promise<void>;
+  saveConsultation: (value: Consultation) => Promise<Consultation>;
   sendMessage: (value: Omit<ChatMessage, 'id' | 'sentAt'>) => Promise<ChatMessage>;
   savePayment: (value: Payment) => Promise<void>;
   saveGuidance: (value: GuidanceArticle) => Promise<void>;
@@ -394,17 +399,22 @@ export function DataProvider({ children }: PropsWithChildren) {
   );
 
   const saveReminder = useCallback(
-    (value: Reminder) =>
-      patch(async (d) => {
+    async (value: Reminder) => {
+      let saved: Reminder | undefined;
+      await patch(async (d) => {
         if (value.completedAt && value.id && !value.id.startsWith('reminder-')) {
           const { completed, next } = await remindersApi.complete(value.id);
+          saved = completed;
           let reminders = upsert(d.reminders, completed);
           if (next) reminders = upsert(reminders, next);
           return { ...d, reminders };
         }
-        const saved = await remindersApi.save(value);
+        saved = await remindersApi.save(value);
         return { ...d, reminders: upsert(d.reminders, saved) };
-      }),
+      });
+      if (!saved) throw new Error('Could not save the reminder.');
+      return saved;
+    },
     [patch],
   );
 
@@ -418,27 +428,35 @@ export function DataProvider({ children }: PropsWithChildren) {
   );
 
   const saveVaccination = useCallback(
-    (value: Vaccination) =>
-      patch(async (d) => {
-        const saved = await vaccinationsApi.save(value);
+    async (value: Vaccination) => {
+      let saved: Vaccination | undefined;
+      await patch(async (d) => {
+        saved = await vaccinationsApi.save(value);
         return { ...d, vaccinations: upsert(d.vaccinations, saved) };
-      }),
+      });
+      if (!saved) throw new Error('Could not save the vaccination.');
+      return saved;
+    },
     [patch],
   );
 
   const saveDietPlan = useCallback(
-    (value: DietPlan) =>
-      patch(async (d) => {
-        const saved = await dietPlansApi.save(value);
+    async (value: DietPlan) => {
+      let saved: DietPlan | undefined;
+      await patch(async (d) => {
+        saved = await dietPlansApi.save(value);
         const dietPlans = d.dietPlans
-          .filter((item) => !(saved.active && item.petId === saved.petId && item.id !== saved.id))
+          .filter((item) => !(saved!.active && item.petId === saved!.petId && item.id !== saved!.id))
           .map((item) =>
-            saved.active && item.petId === saved.petId && item.id !== saved.id
+            saved!.active && item.petId === saved!.petId && item.id !== saved!.id
               ? { ...item, active: false }
               : item,
           );
-        return { ...d, dietPlans: upsert(dietPlans, saved) };
-      }),
+        return { ...d, dietPlans: upsert(dietPlans, saved!) };
+      });
+      if (!saved) throw new Error('Could not save the diet plan.');
+      return saved;
+    },
     [patch],
   );
 
@@ -451,31 +469,49 @@ export function DataProvider({ children }: PropsWithChildren) {
     [patch],
   );
 
-  const saveConsultation = useCallback(
-    (value: Consultation) =>
-      patch(async (d) => {
-        const existing = d.consultations.find((item) => item.id === value.id);
-        if (!existing || value.id.startsWith('consult-')) {
-          const created = await consultationsApi.create({
-            petId: value.petId,
-            vetId: value.vetId,
-            reason: value.reason,
-            scheduledAt: value.scheduledAt,
-          });
-          return { ...d, consultations: upsert(d.consultations, created) };
-        }
-        if (value.status !== existing.status) {
-          const updated = await consultationsApi.updateStatus(value.id, value.status);
-          return { ...d, consultations: upsert(d.consultations, updated) };
-        }
-        if (value.report && value.report !== existing.report) {
-          const updated = await consultationsApi.saveReport(value.id, value.report);
-          return { ...d, consultations: upsert(d.consultations, updated) };
-        }
-        return { ...d, consultations: upsert(d.consultations, value) };
-      }),
-    [patch],
-  );
+  const saveConsultation = useCallback(async (value: Consultation) => {
+    const current = dataRef.current ?? emptyAppData();
+    setState((state) => ({ ...state, error: null }));
+    try {
+      const existing = current.consultations.find((item) => item.id === value.id);
+      let saved = value;
+
+      if (!existing || value.id.startsWith('consult-')) {
+        saved = await consultationsApi.create({
+          petId: value.petId,
+          vetId: value.vetId,
+          reason: value.reason,
+          scheduledAt: value.scheduledAt,
+        });
+      } else if (value.status !== existing.status) {
+        saved = await consultationsApi.updateStatus(value.id, value.status);
+        saved = {
+          ...existing,
+          ...saved,
+          ownerId: saved.ownerId || existing.ownerId,
+          vetId: saved.vetId || existing.vetId,
+          petId: saved.petId || existing.petId,
+          ownerName: saved.ownerName ?? existing.ownerName,
+          vetName: saved.vetName ?? existing.vetName,
+        };
+      } else if (value.report && value.report !== existing.report) {
+        saved = await consultationsApi.saveReport(value.id, value.report);
+        saved = {
+          ...existing,
+          ...saved,
+          ownerName: saved.ownerName ?? existing.ownerName,
+          vetName: saved.vetName ?? existing.vetName,
+        };
+      }
+
+      applyData({ ...current, consultations: upsert(current.consultations, saved) });
+      return saved;
+    } catch (error) {
+      const message = getErrorMessage(error);
+      setState((state) => ({ ...state, error: message }));
+      throw error;
+    }
+  }, [applyData]);
 
   const sendMessage = useCallback(
     async (value: Omit<ChatMessage, 'id' | 'sentAt'>) => {
@@ -675,9 +711,11 @@ export function DataProvider({ children }: PropsWithChildren) {
 export function AppProviders({ children }: PropsWithChildren) {
   return (
     <AppProvider>
-      <AuthProvider>
-        <DataProvider>{children}</DataProvider>
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <DataProvider>{children}</DataProvider>
+        </AuthProvider>
+      </ToastProvider>
     </AppProvider>
   );
 }

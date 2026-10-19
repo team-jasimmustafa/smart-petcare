@@ -1,7 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -12,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Badge, Card, ConfirmModal, FormField, PrimaryButton, Screen, SegmentedControl, StateView } from '../../components';
+import { Badge, Card, ConfirmModal, DateTimeField, FormField, KeyboardScreen, PrimaryButton, Screen, SegmentedControl, StateView } from '../../components';
 import { useAuth, useData } from '../../contexts';
 import type { OwnerStackParamList } from '../../navigation/types';
 import { makeId } from '../../services';
@@ -243,8 +241,7 @@ function PetForm({ mode, pet, onDone }: { mode: 'add' | 'edit'; pet?: Pet; onDon
   const speciesOptions = (['dog', 'cat', 'bird', 'rabbit', 'other'] as PetSpecies[]);
   const sexOptions = (['male', 'female', 'unknown'] as PetSex[]);
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen safeTop={false} contentStyle={styles.formContent}>
+    <KeyboardScreen offset={72} contentContainerStyle={styles.formContent}>
         <Pressable accessibilityRole="button" accessibilityLabel="Choose pet photo" onPress={() => void pickPhoto()} style={styles.photoPicker}>
           {photoUri || pet?.image ? <PetImage pet={{ ...(pet ?? { id: 'preview', ownerId: user?.id ?? '', name: form.name || 'Pet', species: form.species, sex: form.sex }), image: photoUri ?? pet?.image }} large /> : <View style={styles.photoPlaceholder}><Ionicons name="camera-outline" size={32} color={colors.primary} /></View>}
           <Text style={styles.photoAction}>{pet?.image ? 'Change pet photo' : 'Add pet photo'}</Text>
@@ -255,14 +252,20 @@ function PetForm({ mode, pet, onDone }: { mode: 'add' | 'edit'; pet?: Pet; onDon
         <ChoiceField label="Species" values={speciesOptions} selected={form.species} onSelect={(value) => setForm((current) => ({ ...current, species: value }))} />
         <FormField label="Breed"><TextInput accessibilityLabel="Breed" value={form.breed} onChangeText={(value) => set('breed', value)} placeholder="e.g. Golden Retriever" style={styles.input} /></FormField>
         <ChoiceField label="Sex" values={sexOptions} selected={form.sex} onSelect={(value) => setForm((current) => ({ ...current, sex: value }))} />
-        <FormField label="Birth date" hint="Use YYYY-MM-DD" error={submitted ? errors.birthDate : undefined}><TextInput accessibilityLabel="Birth date" value={form.birthDate} onChangeText={(value) => set('birthDate', value)} placeholder="2022-05-12" maxLength={10} style={[styles.input, submitted && errors.birthDate && styles.inputError]} /></FormField>
+        <DateTimeField
+          label="Birth date"
+          mode="date"
+          value={form.birthDate}
+          onChange={(value) => set('birthDate', value)}
+          error={submitted ? errors.birthDate : undefined}
+          maximumDate={new Date()}
+        />
         <FormField label="Weight (kg)" error={submitted ? errors.weight : undefined}><TextInput accessibilityLabel="Weight in kilograms" value={form.weight} onChangeText={(value) => set('weight', value)} placeholder="0.0" keyboardType="decimal-pad" style={[styles.input, submitted && errors.weight && styles.inputError]} /></FormField>
         <FormField label="Color"><TextInput accessibilityLabel="Pet color" value={form.color} onChangeText={(value) => set('color', value)} placeholder="e.g. Golden" style={styles.input} /></FormField>
         <FormField label="Microchip ID"><TextInput accessibilityLabel="Microchip ID" value={form.microchipId} onChangeText={(value) => set('microchipId', value)} autoCapitalize="characters" style={styles.input} /></FormField>
         <FormField label="Notes"><TextInput accessibilityLabel="Pet notes" value={form.notes} onChangeText={(value) => set('notes', value)} placeholder="Allergies, temperament, care notes…" multiline numberOfLines={4} textAlignVertical="top" style={[styles.input, styles.textArea]} /></FormField>
         <PrimaryButton title={mode === 'add' ? 'Save Pet' : 'Save Changes'} loading={saving} onPress={() => void save()} />
-      </Screen>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

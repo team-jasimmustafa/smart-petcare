@@ -1,35 +1,47 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { NavigationProp } from '@react-navigation/native';
+import { useFocusEffect, type CompositeScreenProps } from '@react-navigation/native';
+import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   Badge,
   Card,
   ConfirmModal,
   FormField,
+  KeyboardScreen,
   ListRow,
   PrimaryButton,
   ProfilePhoto,
   Screen,
   SegmentedControl,
   StateView,
+  useLogout,
+  useToast,
 } from '../../components';
 import { useAuth, useData } from '../../contexts';
-import type { RootStackParamList, VetStackParamList } from '../../navigation/types';
+import { consultationsApi } from '../../api';
+import { mapConsultation } from '../../api/mappers';
+import { recalledChatPeerName, rememberChatPeerName } from '../../utils/chatPeerNameCache';
+import type { VetStackParamList, VetTabParamList } from '../../navigation/types';
 import type { Consultation, ConsultationStatus, PaymentStatus, Pet } from '../../types';
 import { colors, radii, spacing, typography } from '../../theme';
 import { capitalize, formatAge, formatDate, PetImage } from '../owner/OwnerTabs';
 
 type Props<T extends keyof VetStackParamList> = NativeStackScreenProps<VetStackParamList, T>;
+type TabProps<T extends keyof VetTabParamList> = CompositeScreenProps<
+  BottomTabScreenProps<VetTabParamList, T>,
+  NativeStackScreenProps<VetStackParamList>
+>;
 type QueueTab = 'requested' | 'upcoming' | 'active' | 'history';
 type Transition = 'accept' | 'reject' | 'start' | 'complete';
 
@@ -38,9 +50,17 @@ const when = (value?: string) => value
   ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
   : 'Time to be confirmed';
 
-export function VetDashboardScreen({ navigation }: Props<'VetDashboard'>) {
+export function VetDashboardScreen({ navigation }: TabProps<'Home'>) {
   const { user } = useAuth();
   const { data, isLoading, error, reload } = useData();
+  const { requestLogout } = useLogout();
+
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
+
   const consultations = data?.consultations.filter((item) => item.vetId === user?.id) ?? [];
   const counts = {
     requested: consultations.filter((item) => item.status === 'requested').length,
@@ -90,10 +110,110 @@ export function VetDashboardScreen({ navigation }: Props<'VetDashboard'>) {
       <View style={s.actionGrid}>
         <Action icon="calendar-outline" title="Appointments" onPress={() => navigation.navigate('Appointments')} />
         <Action icon="paw-outline" title="Patients" onPress={() => navigation.navigate('Patients')} />
-        <Action icon="person-outline" title="Profile" onPress={() => navigation.navigate('VetProfile')} />
-        <Action icon="log-out-outline" title="Log out" color={colors.error} onPress={() => navigation.getParent<NavigationProp<RootStackParamList>>()?.navigate('LogoutConfirmation')} />
+        <Action icon="chatbubbles-outline" title="Client chat" onPress={() => navigation.navigate('ClientChat')} />
+        <Action icon="log-out-outline" title="Log out" color={colors.error} onPress={requestLogout} />
       </View>
-      <Text style={s.localNotice}>Practice data and consultation activity are stored locally in this prototype.</Text>
+    </Screen>
+  );
+}
+
+function ownerDisplayFor(item: Consultation, data: ReturnType<typeof useData>['data']) {
+  const owner = data?.users.find((candidate) => candidate.id === item.ownerId);
+  const cleaned = [item.ownerName, owner?.name, recalledChatPeerName(item.id, 'owner')]
+    .map((value) => value?.trim() || '')
+    .find((value) => value && !/^[a-f\d]{24}$/i.test(value));
+  return cleaned || '';
+}
+
+export function VetClientChatScreen({ navigation }: TabProps<'ClientChat'>) {
+  const { user } = useAuth();
+  const { data, isLoading, error, reload } = useData();
+
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
+
+  const threads = useMemo(() => {
+    const mine = (data?.consultations.filter((item) => item.vetId === user?.id) ?? []).filter((item) => {
+      if (['scheduled', 'active'].includes(item.status)) return true;
+      return (data?.messages ?? []).some((message) => message.consultationId === item.id);
+    });
+    return mine
+      .map((item) => {
+        const messages = (data?.messages.filter((message) => message.consultationId === item.id) ?? [])
+          .sort((a, b) => a.sentAt.localeCompare(b.sentAt));
+        const last = messages[messages.length - 1];
+        const pet = data?.pets.find((candidate) => candidate.id === item.petId);
+        return {
+          item,
+          pet,
+          ownerName: ownerDisplayFor(item, data),
+          last,
+          preview: last?.body?.trim() || 'No messages yet — tap to start the conversation.',
+          sortKey: last?.sentAt ?? item.scheduledAt ?? item.startedAt ?? '',
+        };
+      })
+      .sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+  }, [data, user?.id]);
+
+  if (isLoading && !data) {
+    return (
+      <Screen scroll={false}>
+        <StateView loading title="Loading client chats" />
+      </Screen>
+    );
+  }
+  if (error && !data) {
+    return (
+      <Screen scroll={false}>
+        <StateView title="Could not load chats" message={error} actionLabel="Try again" onAction={() => void reload()} />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen contentStyle={s.page}>
+      <View>
+        <Text style={s.title}>Client chat</Text>
+        <Text style={s.meta}>Conversations with pet owners for scheduled and active consultations.</Text>
+      </View>
+      {threads.length ? (
+        threads.map((thread) => (
+          <Card
+            key={thread.item.id}
+            onPress={() =>
+              navigation.navigate('VetChat', {
+                consultationId: thread.item.id,
+                peerName: thread.ownerName || undefined,
+              })
+            }
+            style={s.consultCard}
+          >
+            <View style={s.between}>
+              <View style={[s.petRow, s.flex]}>
+                {thread.pet ? <PetImage pet={thread.pet} /> : null}
+                <View style={s.flex}>
+                  <Text style={s.cardTitle}>{thread.ownerName || 'Pet owner'}</Text>
+                  <Text style={s.meta}>{thread.pet?.name ? `Pet: ${thread.pet.name}` : 'Patient'}</Text>
+                </View>
+              </View>
+              <Status status={thread.item.status} />
+            </View>
+            <Text style={s.reason} numberOfLines={2}>{thread.preview}</Text>
+            <Text style={s.caption}>
+              {thread.last ? when(thread.last.sentAt) : when(thread.item.scheduledAt)}
+            </Text>
+          </Card>
+        ))
+      ) : (
+        <StateView
+          title="No client chats yet"
+          message="Chats appear here after you schedule or start a consultation."
+          icon="chatbubbles-outline"
+        />
+      )}
     </Screen>
   );
 }
@@ -103,6 +223,13 @@ export function AppointmentsScreen({ navigation }: Props<'Appointments'>) {
   const { data, isLoading, error, reload } = useData();
   const [tab, setTab] = useState<QueueTab>('requested');
   const [query, setQuery] = useState('');
+
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
+
   const items = useMemo(() => {
     const search = query.trim().toLowerCase();
     return (data?.consultations.filter((item) => item.vetId === user?.id) ?? [])
@@ -115,7 +242,7 @@ export function AppointmentsScreen({ navigation }: Props<'Appointments'>) {
       .filter((item) => {
         const pet = data?.pets.find((candidate) => candidate.id === item.petId);
         const owner = data?.users.find((candidate) => candidate.id === item.ownerId);
-        return `${pet?.name} ${owner?.name} ${item.reason}`.toLowerCase().includes(search);
+        return `${pet?.name ?? ''} ${owner?.name ?? ''} ${item.reason}`.toLowerCase().includes(search);
       })
       .sort((a, b) => (a.scheduledAt ?? '').localeCompare(b.scheduledAt ?? ''));
   }, [data, query, tab, user?.id]);
@@ -142,14 +269,47 @@ export function AppointmentsScreen({ navigation }: Props<'Appointments'>) {
 export function AppointmentDetailsScreen({ route, navigation }: Props<'AppointmentDetails'>) {
   const { user } = useAuth();
   const { data, isLoading, saveConsultation } = useData();
+  const toast = useToast();
   const [transition, setTransition] = useState<Transition | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
-  const item = data?.consultations.find((candidate) => candidate.id === route.params.consultationId && candidate.vetId === user?.id);
+  const consultationId = route.params.consultationId;
+  const [prefetchedOwnerName, setPrefetchedOwnerName] = useState(
+    () => recalledChatPeerName(consultationId, 'owner'),
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const raw = await consultationsApi.getRaw(consultationId);
+        const name = mapConsultation(raw).ownerName?.trim();
+        if (!cancelled && name) {
+          rememberChatPeerName(consultationId, 'owner', name);
+          setPrefetchedOwnerName(name);
+        }
+      } catch {
+        // Keep existing fallbacks.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [consultationId]);
+
+  const item = data?.consultations.find((candidate) => candidate.id === consultationId && candidate.vetId === user?.id);
   if (isLoading && !data) return <Screen scroll={false} safeTop={false}><StateView loading title="Loading appointment" /></Screen>;
   if (!item) return <Screen scroll={false} safeTop={false}><StateView title="Appointment not found" message="It may no longer be assigned to this account." actionLabel="Back to queue" onAction={() => navigation.navigate('Appointments')} /></Screen>;
   const pet = data?.pets.find((candidate) => candidate.id === item.petId);
   const owner = data?.users.find((candidate) => candidate.id === item.ownerId);
+  const ownerDisplayName = [
+    item.ownerName,
+    owner?.name,
+    prefetchedOwnerName,
+    recalledChatPeerName(item.id, 'owner'),
+  ]
+    .map((value) => value?.trim() || '')
+    .find((value) => value && !/^[a-f\d]{24}$/i.test(value)) || '';
   const payment = data?.payments.filter((candidate) => candidate.consultationId === item.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 
   const applyTransition = async () => {
@@ -166,9 +326,16 @@ export function AppointmentDetailsScreen({ route, navigation }: Props<'Appointme
     try {
       await saveConsultation(next);
       setMessage(`Consultation ${next.status}.`);
+      toast.success(
+        transition === 'accept'
+          ? 'The owner can chat once the visit is scheduled.'
+          : `Consultation marked as ${next.status}.`,
+        transition === 'accept' ? 'Appointment accepted' : 'Status updated',
+      );
       setTransition(null);
     } catch {
       setMessage('Could not update this consultation. Try again.');
+      toast.error('Could not update this consultation.');
     } finally {
       setSaving(false);
     }
@@ -179,7 +346,7 @@ export function AppointmentDetailsScreen({ route, navigation }: Props<'Appointme
       <Card style={s.summaryCard}>
         <View style={s.between}><View style={s.petRow}>{pet ? <PetImage pet={pet} /> : null}<View style={s.flex}><Text style={s.title}>{pet?.name ?? 'Patient'}</Text><Text style={s.meta}>{pet ? `${pet.breed ?? capitalize(pet.species)} · ${formatAge(pet.birthDate)}` : 'Profile unavailable'}</Text></View></View><Status status={item.status} /></View>
         <View style={s.divider} />
-        <ListRow icon="person-outline" title={owner?.name ?? 'Owner unavailable'} subtitle={[owner?.phone, owner?.email].filter(Boolean).join(' · ')} />
+        <ListRow icon="person-outline" title={ownerDisplayName || 'Owner unavailable'} subtitle={[owner?.phone, owner?.email].filter(Boolean).join(' · ')} />
       </Card>
       <Card style={s.gap}>
         <Info label="Reason for consultation" value={item.reason} />
@@ -192,7 +359,23 @@ export function AppointmentDetailsScreen({ route, navigation }: Props<'Appointme
       {item.status === 'scheduled' ? <PrimaryButton title="Start consultation" onPress={() => setTransition('start')} /> : null}
       {item.status === 'active' ? <PrimaryButton title="Complete consultation" onPress={() => setTransition('complete')} /> : null}
       <Card style={s.menuCard}>
-        <ListRow icon="chatbubbles-outline" title="Consultation chat" subtitle={['scheduled', 'active'].includes(item.status) ? 'Message the pet owner' : 'Available for scheduled and active care'} onPress={() => navigation.navigate('VetChat', { consultationId: item.id })} />
+        <ListRow
+          icon="chatbubbles-outline"
+          title={ownerDisplayName ? ownerDisplayName : 'Consultation chat'}
+          subtitle={
+            ['scheduled', 'active'].includes(item.status)
+              ? ownerDisplayName
+                ? `Message ${ownerDisplayName}`
+                : 'Message the pet owner'
+              : 'Available for scheduled and active care'
+          }
+          onPress={() =>
+            navigation.navigate('VetChat', {
+              consultationId: item.id,
+              peerName: ownerDisplayName || undefined,
+            })
+          }
+        />
         <View style={s.divider} />
         <ListRow icon="document-text-outline" title="Consultation report" subtitle={item.report ? 'Review or update report' : 'Add clinical notes and recommendations'} onPress={() => navigation.navigate('ConsultationReport', { consultationId: item.id })} />
         <View style={s.divider} />
@@ -203,45 +386,257 @@ export function AppointmentDetailsScreen({ route, navigation }: Props<'Appointme
   );
 }
 
-export function VetChatScreen({ route }: Props<'VetChat'>) {
+export function VetChatScreen({ route, navigation }: Props<'VetChat'>) {
   const { user } = useAuth();
   const { data, isLoading, sendMessage } = useData();
+  const toast = useToast();
+  const scrollRef = useRef<ScrollView>(null);
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const consultation = data?.consultations.find((item) => item.id === route.params.consultationId && item.vetId === user?.id);
+  const [fetchedOwnerName, setFetchedOwnerName] = useState(
+    () => recalledChatPeerName(route.params.consultationId, 'owner'),
+  );
+  const [nameResolved, setNameResolved] = useState(
+    () => Boolean(recalledChatPeerName(route.params.consultationId, 'owner') || route.params.peerName?.trim()),
+  );
+
+  const consultation = useMemo(
+    () =>
+      data?.consultations.find(
+        (item) => item.id === route.params.consultationId && (!user?.id || item.vetId === user.id),
+      ),
+    [data?.consultations, route.params.consultationId, user?.id],
+  );
   const allowed = consultation && ['scheduled', 'active'].includes(consultation.status);
-  const owner = data?.users.find((item) => item.id === consultation?.ownerId);
-  const messages = (data?.messages.filter((item) => item.consultationId === route.params.consultationId) ?? []).sort((a, b) => a.sentAt.localeCompare(b.sentAt));
+  const pet = data?.pets.find((item) => item.id === consultation?.petId);
+
+  const messages = useMemo(
+    () =>
+      (data?.messages.filter((item) => item.consultationId === route.params.consultationId) ?? []).sort((a, b) =>
+        a.sentAt.localeCompare(b.sentAt),
+      ),
+    [data?.messages, route.params.consultationId],
+  );
+
+  const ownerName = useMemo(() => {
+    const clean = (value?: string) => {
+      const trimmed = value?.trim() || '';
+      return trimmed && !/^[a-f\d]{24}$/i.test(trimmed) ? trimmed : '';
+    };
+    const fromRoute = clean(route.params.peerName);
+    const fromCache = clean(recalledChatPeerName(route.params.consultationId, 'owner'));
+    const fromConsultation = clean(consultation?.ownerName);
+    const fromUsers = clean(
+      data?.users.find((item) => item.id === consultation?.ownerId)?.name ||
+        data?.users.find((item) => item.id === pet?.ownerId)?.name,
+    );
+    const fromMessages = clean(
+      messages.find((item) => item.senderId && item.senderId !== user?.id && item.senderName)?.senderName,
+    );
+    const fromFetch = clean(fetchedOwnerName);
+    return fromRoute || fromCache || fromConsultation || fromUsers || fromMessages || fromFetch;
+  }, [
+    route.params.peerName,
+    route.params.consultationId,
+    consultation?.ownerName,
+    consultation?.ownerId,
+    pet?.ownerId,
+    data?.users,
+    messages,
+    user?.id,
+    fetchedOwnerName,
+  ]);
+
+  const displayName = ownerName || (nameResolved ? (pet?.name ? `${pet.name}'s owner` : 'Owner') : 'Loading…');
+
+  // Resolve owner name from list + detail; cache survives remounts.
+  useEffect(() => {
+    let cancelled = false;
+    const consultationId = route.params.consultationId;
+    if (!consultationId) {
+      setNameResolved(true);
+      return undefined;
+    }
+
+    void (async () => {
+      const applyName = (name: string) => {
+        if (!name || cancelled || /^[a-f\d]{24}$/i.test(name.trim())) return;
+        rememberChatPeerName(consultationId, 'owner', name);
+        setFetchedOwnerName(name);
+        setNameResolved(true);
+      };
+
+      if (ownerName) {
+        applyName(ownerName);
+        return;
+      }
+
+      try {
+        const rows = await consultationsApi.listRaw();
+        if (cancelled) return;
+        const row = rows.find((item) => mapConsultation(item).id === consultationId);
+        if (row) {
+          const mapped = mapConsultation(row);
+          if (mapped.ownerName) {
+            applyName(mapped.ownerName);
+            return;
+          }
+        }
+
+        const raw = await consultationsApi.getRaw(consultationId);
+        if (cancelled) return;
+        const mapped = mapConsultation(raw);
+        if (mapped.ownerName) {
+          applyName(mapped.ownerName);
+          return;
+        }
+      } catch {
+        // fall through to resolved fallback
+      }
+
+      if (!cancelled) setNameResolved(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // Intentionally only re-run when the consultation changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.params.consultationId]);
+
+  useEffect(() => {
+    if (!ownerName) return;
+    rememberChatPeerName(route.params.consultationId, 'owner', ownerName);
+    navigation.setOptions({ title: ownerName });
+    if (route.params.peerName !== ownerName) {
+      navigation.setParams({ peerName: ownerName });
+    }
+  }, [navigation, ownerName, route.params.consultationId, route.params.peerName]);
+
+  const latestId = messages[messages.length - 1]?.id;
+
+  const scrollToLatest = (animated = true) => {
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollToEnd({ animated });
+    });
+  };
+
+  useEffect(() => {
+    scrollToLatest();
+  }, [messages.length, latestId]);
+
   const submit = async () => {
     if (!body.trim() || !user || !consultation) return;
-    setSending(true); setError('');
+    setSending(true);
+    setError('');
     try {
       await sendMessage({ consultationId: consultation.id, senderId: user.id, body: body.trim() });
       setBody('');
+      scrollToLatest();
     } catch {
       setError('Message could not be sent. Try again.');
+      toast.error('Message could not be sent. Try again.');
     } finally {
       setSending(false);
     }
   };
-  if (isLoading && !data) return <Screen scroll={false} safeTop={false}><StateView loading title="Loading messages" /></Screen>;
-  if (!allowed) return <Screen scroll={false} safeTop={false}><StateView title="Chat is unavailable" message="Chat is available only for scheduled or active consultations." icon="lock-closed-outline" /></Screen>;
-  return (
-    <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}>
-      <Screen safeTop={false} contentStyle={s.chatPage}>
-        <Text style={s.caption}>Conversation with {owner?.name ?? 'pet owner'} · stored locally</Text>
-        {messages.length ? messages.map((item) => {
-          const mine = item.senderId === user?.id;
-          return <View key={item.id} style={[s.bubble, mine ? s.vetBubble : s.ownerBubble]}><Text style={[s.bubbleText, mine && s.vetBubbleText]}>{item.body}</Text><Text style={[s.time, mine && s.vetTime]}>{new Date(item.sentAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</Text></View>;
-        }) : <StateView title="No messages yet" message="Send a message to begin this consultation." icon="chatbubbles-outline" />}
+
+  if (isLoading && !data) {
+    return (
+      <Screen scroll={false} safeTop={false}>
+        <StateView loading title="Loading messages" />
       </Screen>
-      {error ? <Text accessibilityRole="alert" style={[s.error, s.composerError]}>{error}</Text> : null}
-      <View style={s.composer}>
-        <TextInput accessibilityLabel="Message owner" value={body} onChangeText={setBody} placeholder="Type a message…" placeholderTextColor={colors.textMuted} multiline maxLength={1000} style={[s.input, s.composerInput]} />
-        <Pressable accessibilityLabel="Send message" accessibilityRole="button" disabled={sending || !body.trim()} onPress={() => void submit()} style={[s.send, (sending || !body.trim()) && s.disabled]}><Ionicons name="send" size={21} color={colors.white} /></Pressable>
-      </View>
-    </KeyboardAvoidingView>
+    );
+  }
+  if (!allowed) {
+    return (
+      <Screen scroll={false} safeTop={false}>
+        <StateView
+          title="Chat is unavailable"
+          message="Chat is available only for scheduled and active consultations."
+          icon="lock-closed-outline"
+        />
+      </Screen>
+    );
+  }
+
+  return (
+    <KeyboardScreen
+      style={s.flex}
+      scroll={false}
+      variant="chat"
+      offset={88}
+      footer={
+        <>
+          {error ? (
+            <Text accessibilityRole="alert" style={[s.error, s.composerError]}>
+              {error}
+            </Text>
+          ) : null}
+          <View style={s.composer}>
+            <TextInput
+              accessibilityLabel="Message owner"
+              value={body}
+              onChangeText={setBody}
+              placeholder="Type a message…"
+              placeholderTextColor={colors.textMuted}
+              multiline
+              textAlignVertical="center"
+              maxLength={1000}
+              style={[s.input, s.composerInput]}
+            />
+            <Pressable
+              accessibilityLabel="Send message"
+              accessibilityRole="button"
+              disabled={sending || !body.trim()}
+              onPress={() => void submit()}
+              style={[s.send, (sending || !body.trim()) && s.disabled]}
+            >
+              <Ionicons name="send" size={21} color={colors.white} />
+            </Pressable>
+          </View>
+        </>
+      }
+    >
+      <ScrollView
+        ref={scrollRef}
+        style={s.chatScroll}
+        contentContainerStyle={s.chatPage}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        onContentSizeChange={() => scrollToLatest(false)}
+      >
+        <View style={s.chatBanner}>
+          <Text style={s.chatBannerTitle}>{displayName}</Text>
+          {pet?.name ? <Text style={s.caption}>Pet: {pet.name}</Text> : null}
+        </View>
+        {messages.length ? (
+          messages.map((item) => {
+            const mine = item.senderId === user?.id;
+            return (
+              <View key={item.id} style={[s.bubble, mine ? s.vetBubble : s.ownerBubble]}>
+                <Text style={[s.bubbleText, mine && s.vetBubbleText]}>{item.body}</Text>
+                <Text style={[s.time, mine && s.vetTime]}>
+                  {new Date(item.sentAt).toLocaleString([], {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </Text>
+              </View>
+            );
+          })
+        ) : (
+          <StateView
+            title="No messages yet"
+            message="Send a message to begin this consultation."
+            icon="chatbubbles-outline"
+          />
+        )}
+      </ScrollView>
+    </KeyboardScreen>
   );
 }
 
@@ -369,26 +764,34 @@ export function VetNotificationsScreen({ navigation }: Props<'VetNotifications'>
   </Screen>;
 }
 
-export function VetProfileScreen({ navigation }: Props<'VetProfile'>) {
+export function VetProfileScreen({ navigation }: TabProps<'Profile'>) {
   const { user } = useAuth();
-  const root = navigation.getParent<NavigationProp<RootStackParamList>>();
-  if (!user) return <Screen scroll={false} safeTop={false}><StateView title="Profile unavailable" /></Screen>;
-  return <Screen safeTop={false} contentStyle={s.page}>
-    <View style={s.profileHero}>
-      <ProfilePhoto name={user.name} uri={user.avatar} size="xl" editable />
-      <Text style={s.title}>{user.name}</Text>
-      <Text style={s.meta}>{user.specialty ?? 'Veterinary medicine'}</Text>
-      <Badge label="VETERINARIAN" tone="primary" />
-    </View>
-    <Card style={s.menuCard}>
-      <ListRow icon="business-outline" title={user.clinicName ?? 'Independent practice'} subtitle="Clinic" />
-      <View style={s.divider} /><ListRow icon="ribbon-outline" title={user.qualification ?? 'Qualification not added'} subtitle={`${user.experienceYears ?? 0} years experience`} />
-      <View style={s.divider} /><ListRow icon="mail-outline" title={user.email} subtitle={user.phone ?? 'Phone not added'} />
-      <View style={s.divider} /><ListRow icon="cash-outline" title={money(user.consultationFeeCents ?? 0)} subtitle="Consultation fee" />
-    </Card>
-    <PrimaryButton title="Edit profile & settings" onPress={() => navigation.navigate('EditVetProfile')} />
-    <Pressable accessibilityRole="button" onPress={() => root?.navigate('LogoutConfirmation')} style={s.logoutButton}><Ionicons name="log-out-outline" size={20} color={colors.error} /><Text style={s.logoutText}>Log out</Text></Pressable>
-  </Screen>;
+  const { requestLogout } = useLogout();
+  if (!user) return <Screen scroll={false}><StateView title="Profile unavailable" /></Screen>;
+  return (
+    <Screen contentStyle={s.page}>
+      <View style={s.profileHero}>
+        <ProfilePhoto name={user.name} uri={user.avatar} size="xl" editable />
+        <Text style={s.title}>{user.name}</Text>
+        <Text style={s.meta}>{user.specialty ?? 'Veterinary medicine'}</Text>
+        <Badge label="VETERINARIAN" tone="primary" />
+      </View>
+      <Card style={s.menuCard}>
+        <ListRow icon="business-outline" title={user.clinicName ?? 'Independent practice'} subtitle="Clinic" />
+        <View style={s.divider} />
+        <ListRow icon="ribbon-outline" title={user.qualification ?? 'Qualification not added'} subtitle={`${user.experienceYears ?? 0} years experience`} />
+        <View style={s.divider} />
+        <ListRow icon="mail-outline" title={user.email} subtitle={user.phone ?? 'Phone not added'} />
+        <View style={s.divider} />
+        <ListRow icon="cash-outline" title={money(user.consultationFeeCents ?? 0)} subtitle="Consultation fee" />
+      </Card>
+      <PrimaryButton title="Edit profile & settings" onPress={() => navigation.navigate('EditVetProfile')} />
+      <Pressable accessibilityRole="button" onPress={requestLogout} style={s.logoutButton}>
+        <Ionicons name="log-out-outline" size={20} color={colors.error} />
+        <Text style={s.logoutText}>Log out</Text>
+      </Pressable>
+    </Screen>
+  );
 }
 
 export function EditVetProfileScreen({ navigation }: Props<'EditVetProfile'>) {
@@ -534,16 +937,19 @@ const s = StyleSheet.create({
   rejectText: { ...typography.button, color: colors.error },
   success: { ...typography.bodySmall, color: colors.success, backgroundColor: colors.successSoft, padding: spacing.md, borderRadius: radii.md },
   error: { ...typography.bodySmall, color: colors.error },
-  chatPage: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl, backgroundColor: '#FBFAFF' },
+  chatScroll: { flex: 1 },
+  chatPage: { flexGrow: 1, padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl, backgroundColor: '#FBFAFF' },
+  chatBanner: { gap: spacing.xs, marginBottom: spacing.sm },
+  chatBannerTitle: { ...typography.h2, fontSize: 18, color: colors.text },
   bubble: { maxWidth: '82%', borderRadius: radii.lg, padding: spacing.md },
   vetBubble: { alignSelf: 'flex-end', backgroundColor: colors.primary, borderBottomRightRadius: 3 },
-  ownerBubble: { alignSelf: 'flex-start', backgroundColor: colors.white, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderBottomLeftRadius: 3 },
+  ownerBubble: { alignSelf: 'flex-start', backgroundColor: colors.surfaceMuted, borderBottomLeftRadius: 3 },
   bubbleText: { ...typography.bodySmall, color: colors.text },
   vetBubbleText: { color: colors.white },
   time: { ...typography.caption, color: colors.textMuted, marginTop: spacing.xs, alignSelf: 'flex-end' },
   vetTime: { color: '#E9E4FF' },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, padding: spacing.md, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.border },
-  composerInput: { flex: 1, maxHeight: 112, paddingTop: spacing.md },
+  composerInput: { flex: 1, minHeight: 48, maxHeight: 112, paddingVertical: spacing.sm },
   send: { width: 50, height: 50, borderRadius: 25, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.45 },
   composerError: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, backgroundColor: colors.white },

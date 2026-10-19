@@ -27,6 +27,9 @@ const userSchema = new mongoose.Schema(
     accountStatus: { type: String, enum: ['active', 'suspended'], default: 'active' },
     vetApprovalStatus: { type: String, enum: ['pending', 'approved', 'rejected'] },
 
+    // Expo push tokens for this account (one per device). Invalid tokens are pruned on send.
+    expoPushTokens: { type: [String], default: [] },
+
     // Only the hash is kept, so a database leak does not hand out working reset codes.
     passwordResetHash: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },
@@ -74,6 +77,7 @@ userSchema.set('toJSON', {
     delete ret.password;
     delete ret.passwordResetHash;
     delete ret.passwordResetExpires;
+    delete ret.expoPushTokens;
     return ret;
   },
 });

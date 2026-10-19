@@ -38,7 +38,7 @@ export type OwnerStackParamList = {
   BookConsultation: { vetId?: string; petId?: string };
   BookingConfirmation: { consultationId: string };
   ConsultationDetails: { consultationId: string };
-  Chat: { consultationId: string };
+  Chat: { consultationId: string; peerName?: string };
   Payments: undefined;
   Checkout: { consultationId?: string };
   PaymentDetails: { paymentId: string };
@@ -62,23 +62,33 @@ export type OwnerStackParamList = {
   AboutUs: undefined;
 };
 
+export type VetTabParamList = {
+  Home: undefined;
+  ClientChat: undefined;
+  Profile: undefined;
+};
+
 export type VetStackParamList = {
-  VetDashboard: undefined;
+  VetTabs: NavigatorScreenParams<VetTabParamList> | undefined;
   Appointments: undefined;
   AppointmentDetails: { consultationId: string };
   Patients: undefined;
   PatientDetails: { petId: string };
   PatientHealthRecords: { petId: string };
-  VetChat: { consultationId: string };
+  VetChat: { consultationId: string; peerName?: string };
   ConsultationReport: { consultationId: string };
-  VetProfile: undefined;
   EditVetProfile: undefined;
   VetNotifications: undefined;
 };
 
+export type AdminTabParamList = {
+  Home: undefined;
+  Users: undefined;
+  Settings: undefined;
+};
+
 export type AdminStackParamList = {
-  AdminDashboard: undefined;
-  UserManagement: { role?: 'owner' | 'vet' | 'admin' };
+  AdminTabs: NavigatorScreenParams<AdminTabParamList> | undefined;
   UserDetails: { userId: string };
   VetApprovals: undefined;
   VetApprovalDetails: { vetId: string };
@@ -88,7 +98,6 @@ export type AdminStackParamList = {
   GuidanceEditor: { articleId?: string };
   Reports: undefined;
   ReportDetails: { reportId: string };
-  SystemSettings: undefined;
   AdminProfile: undefined;
 };
 
@@ -99,6 +108,4 @@ export type RootStackParamList = {
   Vet: NavigatorScreenParams<VetStackParamList> | undefined;
   Admin: NavigatorScreenParams<AdminStackParamList> | undefined;
   SessionExpired: undefined;
-  LogoutConfirmation: undefined;
-  LogoutSuccess: undefined;
 };

@@ -1,7 +1,10 @@
 const NotificationEvent = require('../models/NotificationEvent');
 const NotificationPreferences = require('../models/NotificationPreferences');
+const User = require('../models/User');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
+const { isExpoPushToken } = require('../services/pushService');
+const { notifyUser } = require('../services/notify');
 
 const PREFERENCE_FIELDS = [
   'push',
@@ -49,6 +52,24 @@ const updatePreferences = asyncHandler(async (req, res) => {
   res.json({ success: true, data: preferences });
 });
 
+const registerPushToken = asyncHandler(async (req, res) => {
+  const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  if (!isExpoPushToken(token)) {
+    throw ApiError.badRequest('A valid Expo push token is required');
+  }
+
+  await User.findByIdAndUpdate(req.user.id, { $addToSet: { expoPushTokens: token } });
+  res.json({ success: true, data: { registered: true } });
+});
+
+const unregisterPushToken = asyncHandler(async (req, res) => {
+  const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  if (!token) throw ApiError.badRequest('Push token is required');
+
+  await User.findByIdAndUpdate(req.user.id, { $pull: { expoPushTokens: token } });
+  res.json({ success: true, data: { registered: false } });
+});
+
 const listNotifications = asyncHandler(async (req, res) => {
   const filter = { owner: req.user.id };
   if (req.query.kind) filter.kind = req.query.kind;
@@ -72,7 +93,18 @@ const createNotification = asyncHandler(async (req, res) => {
     if (req.body[field] !== undefined) payload[field] = req.body[field];
   });
 
-  const event = await NotificationEvent.create(payload);
+  const event = await notifyUser({
+    userId: owner,
+    kind,
+    title,
+    message,
+    pet: payload.pet,
+    reminder: payload.reminder,
+    consultation: payload.consultation,
+    payment: payload.payment,
+    createEvent: true,
+  });
+
   res.status(201).json({ success: true, data: event });
 });
 
@@ -104,6 +136,8 @@ const deleteNotification = asyncHandler(async (req, res) => {
 module.exports = {
   getPreferences,
   updatePreferences,
+  registerPushToken,
+  unregisterPushToken,
   listNotifications,
   getUnreadCount,
   createNotification,

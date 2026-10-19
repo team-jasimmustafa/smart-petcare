@@ -12,9 +12,9 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { NavigationProp } from '@react-navigation/native';
-import { Badge, Card, ListRow, Screen, StateView, ProfilePhoto } from '../../components';
+import { Badge, Card, ListRow, Screen, StateView, ProfilePhoto, useLogout } from '../../components';
 import { useAuth, useData } from '../../contexts';
-import type { OwnerStackParamList, OwnerTabParamList, RootStackParamList } from '../../navigation/types';
+import type { OwnerStackParamList, OwnerTabParamList } from '../../navigation/types';
 import type { Pet, PetAlert, Reminder } from '../../types';
 import { colors, radii, shadows, spacing, typography } from '../../theme';
 
@@ -275,8 +275,8 @@ function ReminderCard({ reminder, onPress }: { reminder: Reminder; onPress: () =
 
 export function OwnerProfileScreen({ navigation }: TabProps<'Profile'>) {
   const { user } = useAuth();
+  const { requestLogout } = useLogout();
   const ownerStack = navigation.getParent<NavigationProp<OwnerStackParamList>>();
-  const root = ownerStack?.getParent<NavigationProp<RootStackParamList>>();
   const rows: Array<{ title: string; subtitle?: string; icon: IconName; route: keyof OwnerStackParamList }> = [
     { title: 'Profile & Settings', subtitle: 'Update your personal information', icon: 'person-outline', route: 'EditProfile' },
     { title: 'Notification Settings', subtitle: 'Choose what you receive', icon: 'notifications-outline', route: 'NotificationSettings' },
@@ -304,7 +304,7 @@ export function OwnerProfileScreen({ navigation }: TabProps<'Profile'>) {
           </View>
         ))}
       </View>
-      <Pressable accessibilityRole="button" onPress={() => root?.navigate('LogoutConfirmation')} style={styles.logoutButton}>
+      <Pressable accessibilityRole="button" onPress={requestLogout} style={styles.logoutButton}>
         <Ionicons name="log-out-outline" size={21} color={colors.error} /><Text style={styles.logoutText}>Log Out</Text>
       </Pressable>
       <Text style={styles.version}>SmartPetCare · Version 1.0</Text>

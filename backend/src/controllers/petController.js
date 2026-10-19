@@ -31,12 +31,15 @@ const listPets = asyncHandler(async (req, res) => {
   const filter = req.user.role === 'owner' ? { owner: req.user.id } : {};
   if (req.query.owner && req.user.role !== 'owner') filter.owner = req.query.owner;
 
-  const pets = await Pet.find(filter).sort({ createdAt: -1 });
+  const pets = await Pet.find(filter)
+    .populate('owner', 'name email phone avatar role')
+    .sort({ createdAt: -1 });
   res.json({ success: true, count: pets.length, data: pets });
 });
 
 const getPet = asyncHandler(async (req, res) => {
   const { pet } = await findPetForRequest(req);
+  await pet.populate('owner', 'name email phone avatar role');
   res.json({ success: true, data: pet });
 });
 

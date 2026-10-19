@@ -1,7 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   StyleSheet,
   Switch,
@@ -11,7 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Card, FormField, ListRow, PrimaryButton, ProfilePhoto, Screen, StateView } from '../../components';
+import { Card, FormField, KeyboardScreen, ListRow, PrimaryButton, ProfilePhoto, Screen, StateView, useToast } from '../../components';
 import { useAuth, useData } from '../../contexts';
 import type { OwnerStackParamList } from '../../navigation/types';
 import type { NotificationPreferences } from '../../types';
@@ -30,6 +28,7 @@ type AboutProps = NativeStackScreenProps<OwnerStackParamList, 'AboutUs'>;
 
 export function EditProfileScreen({ navigation }: EditProps) {
   const { user, updateProfile } = useAuth();
+  const toast = useToast();
   const [name, setName] = useState(user?.name ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [saving, setSaving] = useState(false);
@@ -41,13 +40,19 @@ export function EditProfileScreen({ navigation }: EditProps) {
   const save = async () => {
     setSubmitted(true);
     setError('');
-    if (!user || errors.name) return;
+    if (!user || errors.name) {
+      toast.warning('Enter your name to continue.');
+      return;
+    }
     setSaving(true);
     try {
       await updateProfile({ name: name.trim(), phone: phone.trim() || undefined });
+      toast.success('Your profile details were updated.', 'Profile saved');
       navigation.goBack();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save your profile.');
+      const message = err instanceof Error ? err.message : 'Could not save your profile.';
+      setError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -90,11 +95,13 @@ export function EditProfileScreen({ navigation }: EditProps) {
 export function NotificationSettingsScreen({ navigation }: NotificationProps) {
   const { user } = useAuth();
   const { data, saveNotificationPreferences } = useData();
+  const toast = useToast();
   const existing = data?.notificationPreferences.find((item) => item.userId === user?.id);
   const [preferences, setPreferences] = useState<NotificationPreferences>(() => existing ?? {
     userId: user?.id ?? '', push: true, email: true, sms: false, reminders: true, healthAlerts: true, chatMessages: true, marketing: false,
   });
   const [saving, setSaving] = useState(false);
+  const [deviceNote, setDeviceNote] = useState<string | null>(null);
   const options: Array<{ key: Exclude<keyof NotificationPreferences, 'userId'>; title: string; subtitle: string }> = [
     { key: 'push', title: 'Push notifications', subtitle: 'Updates on this device' },
     { key: 'email', title: 'Email notifications', subtitle: 'Important account and care updates' },
@@ -107,9 +114,21 @@ export function NotificationSettingsScreen({ navigation }: NotificationProps) {
   const save = async () => {
     if (!user) return;
     setSaving(true);
+    setDeviceNote(null);
     try {
       await saveNotificationPreferences({ ...preferences, userId: user.id });
+      if (preferences.push) {
+        const { registerForPushNotifications } = await import('../../services/pushNotifications');
+        const result = await registerForPushNotifications();
+        if (!result.token) setDeviceNote(result.message ?? 'Preferences saved. Device push registration pending.');
+      } else {
+        const { unregisterPushNotifications } = await import('../../services/pushNotifications');
+        await unregisterPushNotifications();
+      }
+      toast.success('Your notification preferences were updated.', 'Preferences saved');
       navigation.goBack();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save preferences.');
     } finally {
       setSaving(false);
     }
@@ -125,6 +144,7 @@ export function NotificationSettingsScreen({ navigation }: NotificationProps) {
           </View>
         ))}
       </Card>
+      {deviceNote ? <Text style={styles.rowSubtitle}>{deviceNote}</Text> : null}
       <PrimaryButton title="Save Preferences" loading={saving} onPress={() => void save()} />
     </Screen>
   );
@@ -132,6 +152,7 @@ export function NotificationSettingsScreen({ navigation }: NotificationProps) {
 
 export function ChangePasswordScreen(_: ChangePasswordProps) {
   const { changePassword, isLoading, error } = useAuth();
+  const toast = useToast();
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -142,18 +163,22 @@ export function ChangePasswordScreen(_: ChangePasswordProps) {
     password: password.length >= 8 ? '' : 'Use at least 8 characters.',
     confirm: confirm === password && confirm ? '' : 'Passwords do not match.',
   };
-  if (success) return <Screen scroll={false} safeTop={false}><StateView title="Password updated" message="Your password change has been confirmed for this demo account." icon="checkmark-circle-outline" actionLabel="Done" onAction={() => setSuccess(false)} /></Screen>;
+  if (success) return <Screen scroll={false} safeTop={false}><StateView title="Password updated" message="Your password change has been confirmed." icon="checkmark-circle-outline" actionLabel="Done" onAction={() => setSuccess(false)} /></Screen>;
   const submit = async () => {
     setSubmitted(true);
-    if (errors.current || errors.password || errors.confirm) return;
+    if (errors.current || errors.password || errors.confirm) {
+      toast.warning('Please check the password fields.');
+      return;
+    }
     try {
       await changePassword(current, password);
+      toast.success('Use your new password next time you sign in.', 'Password updated');
       setSuccess(true);
       setCurrent('');
       setPassword('');
       setConfirm('');
-    } catch {
-      // AuthContext exposes the user-facing error.
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update password.');
     }
   };
   return (
@@ -270,7 +295,11 @@ function LegalScreen({ title, updated, sections }: { title: string; updated: str
 }
 
 function FormScreen({ children }: { children: React.ReactNode }) {
-  return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><Screen safeTop={false} contentStyle={styles.formContent}>{children}</Screen></KeyboardAvoidingView>;
+  return (
+    <KeyboardScreen style={{ flex: 1 }} offset={72} contentContainerStyle={styles.formContent}>
+      {children}
+    </KeyboardScreen>
+  );
 }
 
 const styles = StyleSheet.create({

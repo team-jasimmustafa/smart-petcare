@@ -401,3 +401,5 @@ export const seedData: AppData = {
 export function createSeedData(): AppData {
   return JSON.parse(JSON.stringify(seedData)) as AppData;
 }
+
+export const defaultGuidanceArticles = seedData.guidance;

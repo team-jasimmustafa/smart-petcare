@@ -2,6 +2,7 @@ const Consultation = require('../models/Consultation');
 const Payment = require('../models/Payment');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
+const { notifyUser } = require('../services/notify');
 
 const STATUSES = ['pending', 'paid', 'failed', 'cancelled', 'refunded'];
 
@@ -26,6 +27,32 @@ async function assertConsultationUnpaid(consultationId, exceptPaymentId) {
 
   const settled = await Payment.exists(filter);
   if (settled) throw ApiError.conflict('This consultation has already been paid');
+}
+
+async function notifyPaymentChange(payment) {
+  const amount = ((payment.amountCents || 0) / 100).toFixed(0);
+  void notifyUser({
+    userId: payment.user.toString(),
+    kind: 'payment',
+    title: `Payment ${payment.status}`,
+    message: `PKR ${amount} · ${payment.methodLabel}`,
+    consultation: payment.consultation,
+    payment: payment.id,
+  });
+
+  if (payment.consultation && payment.status === 'paid') {
+    const consultation = await Consultation.findById(payment.consultation).select('vet');
+    if (consultation?.vet) {
+      void notifyUser({
+        userId: consultation.vet.toString(),
+        kind: 'payment',
+        title: 'Consultation payment received',
+        message: `PKR ${amount} · ${payment.methodLabel}`,
+        consultation: payment.consultation,
+        payment: payment.id,
+      });
+    }
+  }
 }
 
 const listPayments = asyncHandler(async (req, res) => {
@@ -76,6 +103,8 @@ const createPayment = asyncHandler(async (req, res) => {
     status: isAdmin && status ? status : 'pending',
   });
 
+  if (payment.status !== 'pending') await notifyPaymentChange(payment);
+
   res.status(201).json({ success: true, data: payment });
 });
 
@@ -105,6 +134,7 @@ const updatePaymentStatus = asyncHandler(async (req, res) => {
 
   payment.status = status;
   await payment.save();
+  await notifyPaymentChange(payment);
 
   res.json({ success: true, data: payment });
 });
@@ -116,6 +146,7 @@ const refundPayment = asyncHandler(async (req, res) => {
 
   payment.status = 'refunded';
   await payment.save();
+  await notifyPaymentChange(payment);
 
   res.json({ success: true, data: payment });
 });

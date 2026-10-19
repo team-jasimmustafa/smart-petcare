@@ -2,9 +2,10 @@ const User = require('../models/User');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('../utils/asyncHandler');
 
-// Anything an owner should not see about a vet stays out of the directory.
+// Directory payload includes status fields so the app can map a full User without
+// guessing, while still omitting password and private auth fields.
 const PUBLIC_FIELDS =
-  'name avatar clinicName qualification specialty experienceYears consultationFeeCents';
+  'name email avatar clinicName qualification specialty experienceYears consultationFeeCents role accountStatus vetApprovalStatus createdAt';
 
 const APPROVED_VET = { role: 'vet', vetApprovalStatus: 'approved', accountStatus: 'active' };
 

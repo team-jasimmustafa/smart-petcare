@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Badge, Card, PrimaryButton, Screen, SegmentedControl, StateView } from '../../components';
+import { Badge, Card, DateTimeField, formatLocalDate, KeyboardScreen, PrimaryButton, Screen, SegmentedControl, StateView } from '../../components';
 import { useAuth, useData } from '../../contexts';
 import type { OwnerStackParamList } from '../../navigation/types';
 import { makeId } from '../../services';
@@ -58,7 +58,23 @@ export function VaccinationFormScreen({ route, navigation }: FormProps) {
   const pet = data?.pets.find((item) => item.id === route.params.petId && item.ownerId === user?.id);
   const existing = data?.vaccinations.find((item) =>
     item.id === route.params.vaccinationId && item.petId === pet?.id);
-  const [form, setForm] = useState({ vaccine: existing?.vaccine ?? '', administeredAt: existing?.administeredAt ?? '', nextDueAt: existing?.nextDueAt ?? '', veterinarian: existing?.veterinarian ?? '', clinic: existing?.clinic ?? '', batchNumber: existing?.batchNumber ?? '', status: existing?.status ?? 'due' as Vaccination['status'] });
+  const [form, setForm] = useState({
+    vaccine: existing?.vaccine ?? '',
+    administeredAt: existing?.administeredAt
+      ? (/^\d{4}-\d{2}-\d{2}$/.test(existing.administeredAt)
+          ? existing.administeredAt
+          : formatLocalDate(new Date(existing.administeredAt)))
+      : '',
+    nextDueAt: existing?.nextDueAt
+      ? (/^\d{4}-\d{2}-\d{2}$/.test(existing.nextDueAt)
+          ? existing.nextDueAt
+          : formatLocalDate(new Date(existing.nextDueAt)))
+      : '',
+    veterinarian: existing?.veterinarian ?? '',
+    clinic: existing?.clinic ?? '',
+    batchNumber: existing?.batchNumber ?? '',
+    status: existing?.status ?? 'due' as Vaccination['status'],
+  });
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -69,8 +85,53 @@ export function VaccinationFormScreen({ route, navigation }: FormProps) {
     if (Object.values(errors).some(Boolean) || !pet) return;
     setSaving(true);
     const value: Vaccination = { id: existing?.id ?? makeId('vax'), petId: pet.id, vaccine: form.vaccine.trim(), administeredAt: form.administeredAt, nextDueAt: form.nextDueAt || undefined, veterinarian: form.veterinarian.trim() || undefined, clinic: form.clinic.trim() || undefined, batchNumber: form.batchNumber.trim() || undefined, status: form.status };
-    try { await saveVaccination(value); navigation.replace('VaccinationDetails', { vaccinationId: value.id, petId: value.petId }); } catch { setSaveError('Could not save this record. Try again.'); } finally { setSaving(false); }
+    try {
+      const saved = await saveVaccination(value);
+      navigation.replace('VaccinationDetails', { vaccinationId: saved.id, petId: saved.petId });
+    } catch {
+      setSaveError('Could not save this record. Try again.');
+    } finally {
+      setSaving(false);
+    }
   };
   if (!pet) return <Screen scroll={false} safeTop={false}><StateView title="Pet not found" actionLabel="Go Back" onAction={navigation.goBack} /></Screen>;
-  return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><Screen safeTop={false} contentStyle={healthStyles.content}><Text style={healthStyles.title}>{existing ? 'Edit' : 'Add'} Vaccination</Text><LabeledInput label="Vaccine name" value={form.vaccine} onChangeText={(v) => set('vaccine', v)} error={submitted ? errors.vaccine : undefined} /><LabeledInput label="Administered date" placeholder="YYYY-MM-DD" value={form.administeredAt} onChangeText={(v) => set('administeredAt', v)} error={submitted ? errors.administeredAt : undefined} /><LabeledInput label="Next due date" placeholder="YYYY-MM-DD" value={form.nextDueAt} onChangeText={(v) => set('nextDueAt', v)} error={submitted ? errors.nextDueAt : undefined} /><View style={healthStyles.chips}>{(['due', 'overdue', 'completed'] as Vaccination['status'][]).map((status) => <Pressable key={status} onPress={() => setForm((c) => ({ ...c, status }))} style={[healthStyles.chip, form.status === status && healthStyles.chipActive]}><Text style={[healthStyles.chipText, form.status === status && healthStyles.chipTextActive]}>{capitalize(status)}</Text></Pressable>)}</View><LabeledInput label="Veterinarian" value={form.veterinarian} onChangeText={(v) => set('veterinarian', v)} /><LabeledInput label="Clinic" value={form.clinic} onChangeText={(v) => set('clinic', v)} /><LabeledInput label="Batch number" value={form.batchNumber} onChangeText={(v) => set('batchNumber', v)} />{saveError ? <Text style={healthStyles.error}>{saveError}</Text> : null}<PrimaryButton title="Save Vaccination" loading={saving} onPress={() => void save()} /></Screen></KeyboardAvoidingView>;
+  return (
+    <KeyboardScreen offset={72} contentContainerStyle={healthStyles.content}>
+        <Text style={healthStyles.title}>{existing ? 'Edit' : 'Add'} Vaccination</Text>
+        <LabeledInput label="Vaccine name" value={form.vaccine} onChangeText={(v) => set('vaccine', v)} error={submitted ? errors.vaccine : undefined} />
+        <DateTimeField
+          label="Administered date"
+          mode="date"
+          value={form.administeredAt}
+          onChange={(v) => set('administeredAt', v)}
+          error={submitted ? errors.administeredAt : undefined}
+          maximumDate={new Date()}
+        />
+        <DateTimeField
+          label="Next due date"
+          mode="date"
+          value={form.nextDueAt}
+          onChange={(v) => set('nextDueAt', v)}
+          error={submitted ? errors.nextDueAt : undefined}
+        />
+        <View style={healthStyles.chips}>
+          {(['due', 'overdue', 'completed'] as Vaccination['status'][]).map((status) => (
+            <Pressable
+              key={status}
+              onPress={() => setForm((c) => ({ ...c, status }))}
+              style={[healthStyles.chip, form.status === status && healthStyles.chipActive]}
+            >
+              <Text style={[healthStyles.chipText, form.status === status && healthStyles.chipTextActive]}>
+                {capitalize(status)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <LabeledInput label="Veterinarian" value={form.veterinarian} onChangeText={(v) => set('veterinarian', v)} />
+        <LabeledInput label="Clinic" value={form.clinic} onChangeText={(v) => set('clinic', v)} />
+        <LabeledInput label="Batch number" value={form.batchNumber} onChangeText={(v) => set('batchNumber', v)} />
+        {saveError ? <Text style={healthStyles.error}>{saveError}</Text> : null}
+        <PrimaryButton title="Save Vaccination" loading={saving} onPress={() => void save()} />
+    </KeyboardScreen>
+  );
 }

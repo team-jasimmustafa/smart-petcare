@@ -119,8 +119,12 @@ export type ConsultationStatus = 'requested' | 'scheduled' | 'active' | 'complet
 export interface Consultation {
   id: ID;
   ownerId: ID;
+  /** Display name when API populates the owner. */
+  ownerName?: string;
   petId: ID;
   vetId: ID;
+  /** Display name when API populates the vet. */
+  vetName?: string;
   status: ConsultationStatus;
   reason: string;
   scheduledAt?: ISODate;
@@ -133,6 +137,8 @@ export interface ChatMessage {
   id: ID;
   consultationId: ID;
   senderId: ID;
+  /** Present when API populates the sender. */
+  senderName?: string;
   body: string;
   sentAt: ISODate;
   readAt?: ISODate;
@@ -207,6 +213,12 @@ export interface GuidanceArticle {
   species?: PetSpecies[];
   emergency?: boolean;
   image?: AssetRef;
+  bundled?: boolean;
+  severity?: 'low' | 'high' | 'critical';
+  signs?: string[];
+  steps?: string[];
+  hazards?: string[];
+  whenToSeekVet?: string;
 }
 
 export type TrackingKind = 'weight' | 'activity' | 'water' | 'food' | 'medication' | 'mood';
